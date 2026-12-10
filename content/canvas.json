@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "intro-title",
+      "type": "text",
+      "x": 0,
+      "y": -420,
+      "w": 1400,
+      "h": 141,
+      "text": "Playground",
+      "size": "xl"
+    },
+    {
+      "id": "intro-sub",
+      "type": "text",
+      "x": 0,
+      "y": -250,
+      "w": 2000,
+      "h": 52,
+      "text": "Prototypes, motion and things I'm tinkering with. Click any frame to use it.",
+      "size": "md",
+      "muted": true
+    },
+    {
+      "id": "sec-forage",
+      "type": "section",
+      "title": "Forage",
+      "x": 0,
+      "y": 0,
+      "w": 2800,
+      "h": 1000
+    },
+    {
+      "id": "forage-kitchen",
+      "type": "embed",
+      "title": "Forage Kitchen",
+      "tag": "Prototype",
+      "url": "https://forage-style-lab.vercel.app/kitchen",
+      "x": 80,
+      "y": 120,
+      "w": 1280,
+      "h": 800
+    },
+    {
+      "id": "forage-style-lab",
+      "type": "embed",
+      "title": "Forage Style Lab",
+      "tag": "Design system",
+      "url": "https://forage-style-lab.vercel.app/",
+      "x": 1440,
+      "y": 120,
+      "w": 1280,
+      "h": 800
+    },
+    {
+      "id": "sec-prototypes",
+      "type": "section",
+      "title": "Prototypes",
+      "x": 0,
+      "y": 1200,
+      "w": 2800,
+      "h": 1000
+    },
+    {
+      "id": "checkpoint",
+      "type": "embed",
+      "title": "Checkpoint",
+      "tag": "Prototype",
+      "url": "https://checkpoint-psi-three.vercel.app/",
+      "x": 80,
+      "y": 1320,
+      "w": 1280,
+      "h": 800
+    },
+    {
+      "id": "field",
+      "type": "embed",
+      "title": "Field",
+      "tag": "Prototype",
+      "url": "https://field-topaz.vercel.app/",
+      "x": 1440,
+      "y": 1320,
+      "w": 1280,
+      "h": 800
+    },
+    {
+      "id": "sec-experiments",
+      "type": "section",
+      "title": "Experiments",
+      "x": 0,
+      "y": 2400,
+      "w": 1440,
+      "h": 1000
+    },
+    {
+      "id": "softbody01",
+      "type": "embed",
+      "title": "softbody01",
+      "tag": "Experiment",
+      "url": "https://soft-body1.vercel.app/",
+      "x": 80,
+      "y": 2520,
+      "w": 1280,
+      "h": 800
+    }
+  ]
+}
