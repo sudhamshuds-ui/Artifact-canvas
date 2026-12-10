@@ -15,11 +15,11 @@ const css = await readFile("app/globals.css", "utf8");
 const extra = `
 :root { --font-geist-sans: "Geist"; --font-geist-mono: "Geist Mono"; }
 .mode-switch { position: fixed; top: 16px; right: 16px; display: flex; gap: 2px; padding: 4px; border-radius: 12px;
-  background: rgba(255,255,255,.9); box-shadow: var(--shadow-float); backdrop-filter: blur(12px); z-index: 10; }
+  z-index: 10; }
 .mode-switch button { height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-2);
-  font-size: 12.5px; font-weight: 500; cursor: pointer; transition: background-color 150ms ease, color 150ms ease, transform 120ms var(--ease-out); }
-.mode-switch button:hover { color: var(--ink); }
-.mode-switch button:active { transform: scale(.96); }
+  font-size: 12.5px; font-weight: 500; cursor: pointer; transition: background-color 150ms ease, color 150ms ease, transform 160ms var(--ease-out); }
+@media (hover: hover) and (pointer: fine) { .mode-switch button:hover { color: var(--ink); } }
+.mode-switch button:active { transform: scale(.97); }
 .mode-switch button.is-on { background: var(--ink); color: #fff; }
 .is-editable .inspector { top: 64px; }
 `;

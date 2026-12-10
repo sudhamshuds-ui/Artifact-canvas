@@ -29,7 +29,7 @@ function Preview() {
         onChange={(d) => (latest.current = d)}
         uploadFile={async (f) => URL.createObjectURL(f)}
       />
-      <div className="mode-switch" role="group" aria-label="Preview mode">
+      <div className="mode-switch material" role="group" aria-label="Preview mode">
         <button type="button" className={mode === "view" ? "is-on" : undefined} onClick={() => switchTo("view")}>
           Visitor
         </button>

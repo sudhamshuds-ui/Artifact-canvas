@@ -10,7 +10,10 @@
     "preview": "node preview/build.mjs"
   },
   "dependencies": {
+    "@base-ui/react": "^1.9.0",
+    "clsx": "^2.1.1",
     "geist": "^1.9.2",
+    "motion": "^15.0.2",
     "next": "^16.5.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

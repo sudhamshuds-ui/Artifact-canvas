@@ -11,7 +11,8 @@
   --accent-soft: rgba(13, 153, 255, 0.08);
 
   --shadow-frame: 0 0 0 1px rgba(20, 18, 12, 0.05), 0 1px 2px rgba(20, 18, 12, 0.04), 0 12px 32px -8px rgba(20, 18, 12, 0.08);
-  --shadow-float: 0 0 0 1px rgba(20, 18, 12, 0.06), 0 2px 4px rgba(20, 18, 12, 0.04), 0 12px 28px -6px rgba(20, 18, 12, 0.14);
+  --shadow-float: 0 0 0 0.5px rgba(20, 18, 12, 0.1), 0 1px 2px rgba(20, 18, 12, 0.05), 0 10px 30px -8px rgba(20, 18, 12, 0.16);
+  --shadow-float-lg: 0 0 0 0.5px rgba(20, 18, 12, 0.1), 0 2px 6px rgba(20, 18, 12, 0.05), 0 24px 56px -12px rgba(20, 18, 12, 0.22);
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -33,6 +34,7 @@ body {
   color: var(--ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  font-optical-sizing: auto;
   overscroll-behavior: none;
 }
 
@@ -61,6 +63,12 @@ button {
   user-select: none;
   -webkit-user-select: none;
   background-color: var(--bg);
+}
+
+.grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
   background-image: radial-gradient(circle at 1px 1px, var(--dot) 1px, transparent 0);
 }
 
@@ -174,7 +182,7 @@ button {
   pointer-events: none;
   backdrop-filter: blur(8px);
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .is-view .shield:hover .hint {
     opacity: 1;
   }
@@ -215,8 +223,10 @@ button {
   text-decoration: none;
   transition: transform 120ms var(--ease-out), opacity 150ms ease;
 }
-.embed-card-open:hover {
-  opacity: 0.88;
+@media (hover: hover) and (pointer: fine) {
+  .embed-card-open:hover {
+    opacity: 0.88;
+  }
 }
 .embed-card-open:active {
   transform: scale(0.97);
@@ -237,8 +247,10 @@ button {
   opacity: 0;
   transition: opacity 160ms ease;
 }
-.video:hover .video-controls {
-  opacity: 1;
+@media (hover: hover) and (pointer: fine) {
+  .video:hover .video-controls {
+    opacity: 1;
+  }
 }
 @media (hover: none) {
   .video-controls {
@@ -258,11 +270,13 @@ button {
   backdrop-filter: blur(8px);
   transition: transform 120ms var(--ease-out), background-color 150ms ease;
 }
-.video-controls button:hover {
-  background: rgba(27, 26, 24, 0.88);
+@media (hover: hover) and (pointer: fine) {
+  .video-controls button:hover {
+    background: rgba(27, 26, 24, 0.88);
+  }
 }
 .video-controls button:active {
-  transform: scale(0.94);
+  transform: scale(0.97);
 }
 
 /* ---------- text ---------- */
@@ -281,10 +295,12 @@ button {
 .text-sm {
   font-size: 24px;
   line-height: 1.5;
+  letter-spacing: 0;
 }
 .text-md {
   font-size: 36px;
-  line-height: 1.45;
+  line-height: 1.4;
+  letter-spacing: -0.015em;
 }
 .text-lg {
   font-size: 64px;
@@ -294,9 +310,9 @@ button {
 }
 .text-xl {
   font-size: 128px;
-  line-height: 1.1;
+  line-height: 1.02;
   font-weight: 500;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.045em;
 }
 .text.is-editing {
   cursor: text;
@@ -359,10 +375,11 @@ button {
   flex: none;
   padding: 3px 7px;
   border-radius: 6px;
-  background: rgba(20, 18, 12, 0.05);
+  background: rgba(20, 18, 12, 0.055);
   color: var(--ink-2);
   font-size: 11px;
   font-weight: 500;
+  letter-spacing: 0.01em;
 }
 .label-live {
   flex: none;
@@ -389,9 +406,11 @@ button {
 .label-open:focus-visible {
   opacity: 1;
 }
-.label-open:hover {
-  background: rgba(20, 18, 12, 0.06);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .label-open:hover {
+    background: rgba(20, 18, 12, 0.06);
+    color: var(--ink);
+  }
 }
 @media (hover: none) {
   .label-open {
@@ -450,6 +469,14 @@ button {
 
 /* ---------- floating chrome ---------- */
 
+/* Translucent material: a light layer floating over the canvas, catching light on its top edge. */
+.material {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.9), var(--shadow-float);
+}
+
 .brand {
   position: absolute;
   top: 16px;
@@ -460,19 +487,17 @@ button {
   height: 36px;
   padding: 0 14px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.82);
-  box-shadow: var(--shadow-float);
-  backdrop-filter: blur(12px);
   font-size: 13px;
   pointer-events: none;
 }
 .brand-name {
-  font-weight: 550;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 .brand-hint,
 .status {
-  color: var(--ink-3);
+  color: var(--ink-2);
+  letter-spacing: 0.003em;
 }
 .status-error {
   color: #d9480f;
@@ -487,114 +512,130 @@ button {
   align-items: center;
   gap: 2px;
   padding: 5px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.9);
-  box-shadow: var(--shadow-float);
-  backdrop-filter: blur(12px);
+  border-radius: 16px;
 }
 .toolbar-divider {
   width: 1px;
   height: 20px;
   margin: 0 4px;
-  background: var(--hairline);
+  background: rgba(20, 18, 12, 0.1);
 }
 .tool {
-  position: relative;
   display: grid;
   place-items: center;
   width: 36px;
   height: 36px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 11px;
   background: transparent;
   color: var(--ink-2);
   cursor: pointer;
-  transition: background-color 150ms ease, color 150ms ease, transform 120ms var(--ease-out);
+  outline: none;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    transform 160ms var(--ease-out);
 }
-@media (hover: hover) {
+.tool:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+@media (hover: hover) and (pointer: fine) {
   .tool:hover {
-    background: rgba(20, 18, 12, 0.05);
+    background: rgba(20, 18, 12, 0.06);
     color: var(--ink);
   }
 }
 .tool:active {
-  transform: scale(0.94);
+  transform: scale(0.97);
+}
+.tool.is-open {
+  background: rgba(20, 18, 12, 0.08);
+  color: var(--ink);
 }
 .tool.is-on {
   background: var(--ink);
   color: #fff;
 }
 
-/* Tooltips: show after a short delay, then instantly while moving between buttons. */
-[data-tip] {
-  position: relative;
-}
-[data-tip]::after {
-  content: attr(data-tip);
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 10px);
-  translate: -50% 4px;
+/* Base UI tooltip: grows from its trigger, and opens instantly once one is already showing. */
+.tooltip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 5px 8px;
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--ink);
   color: #fff;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
-  white-space: pre;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 120ms ease, translate 120ms var(--ease-out);
+  letter-spacing: 0.005em;
+  white-space: nowrap;
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity 125ms var(--ease-out),
+    transform 125ms var(--ease-out);
 }
-@media (hover: hover) {
-  [data-tip]:hover::after {
-    opacity: 1;
-    translate: -50% 0;
-    transition-delay: 400ms;
-  }
-  [role="toolbar"]:hover [data-tip]:hover::after {
-    transition-delay: 0ms;
-  }
+.tooltip[data-starting-style],
+.tooltip[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.97);
+}
+.tooltip[data-instant] {
+  transition-duration: 0ms;
+}
+.tooltip kbd {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.55);
 }
 
+/* Base UI popover: scales out of the + button it belongs to. */
 .popover {
-  position: absolute;
-  bottom: calc(100% + 10px);
-  right: 0;
   width: 320px;
   padding: 10px;
-  border-radius: 14px;
-  background: #fff;
-  box-shadow: var(--shadow-float);
-  transform-origin: bottom right;
-  animation: pop-in 180ms var(--ease-out);
+  border-radius: 16px;
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.9), var(--shadow-float-lg);
+  background: rgba(255, 255, 255, 0.86);
+  outline: none;
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 200ms var(--ease-out);
 }
-@keyframes pop-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96) translateY(4px);
-  }
+.popover[data-starting-style] {
+  opacity: 0;
+  transform: scale(0.96);
+}
+.popover[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.98);
+  transition-duration: 150ms;
 }
 .popover input {
   width: 100%;
-  height: 36px;
-  padding: 0 11px;
+  height: 38px;
+  padding: 0 12px;
   border: 0;
-  border-radius: 9px;
-  background: rgba(20, 18, 12, 0.045);
+  border-radius: 10px;
+  background: rgba(20, 18, 12, 0.05);
   font: inherit;
-  font-size: 13px;
+  font-size: 13.5px;
+  color: var(--ink);
   outline: none;
   transition: box-shadow 150ms ease;
+}
+.popover input::placeholder {
+  color: var(--ink-3);
 }
 .popover input:focus {
   box-shadow: 0 0 0 1.5px var(--accent);
 }
 .popover-note {
   margin: 8px 2px 2px;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.45;
-  color: var(--ink-3);
+  letter-spacing: 0.005em;
+  color: var(--ink-2);
 }
 
 .zoom-chip {
@@ -604,10 +645,7 @@ button {
   display: flex;
   align-items: center;
   padding: 4px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.9);
-  box-shadow: var(--shadow-float);
-  backdrop-filter: blur(12px);
+  border-radius: 13px;
 }
 .zoom-chip button {
   display: grid;
@@ -616,30 +654,30 @@ button {
   height: 30px;
   padding: 0 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 9px;
   background: transparent;
   color: var(--ink-2);
   font-size: 12px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
-  transition: background-color 150ms ease, color 150ms ease, transform 120ms var(--ease-out);
+  outline: none;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    transform 160ms var(--ease-out);
 }
-.zoom-chip [data-tip]::after {
-  left: auto;
-  right: 0;
-  translate: 0 4px;
+.zoom-chip button:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .zoom-chip button:hover {
-    background: rgba(20, 18, 12, 0.05);
+    background: rgba(20, 18, 12, 0.06);
     color: var(--ink);
-  }
-  .zoom-chip [data-tip]:hover::after {
-    translate: 0 0;
   }
 }
 .zoom-chip button:active {
-  transform: scale(0.95);
+  transform: scale(0.97);
 }
 .zoom-value {
   min-width: 52px !important;
@@ -654,16 +692,17 @@ button {
   width: 260px;
   padding: 12px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: var(--shadow-float);
-  backdrop-filter: blur(12px);
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.9), var(--shadow-float-lg);
   font-size: 12px;
-  animation: slide-in 180ms var(--ease-out);
-}
-@keyframes slide-in {
-  from {
+  letter-spacing: 0.005em;
+  /* Enters once when something is selected; switching between items doesn't re-animate. */
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 200ms var(--ease-out);
+  @starting-style {
     opacity: 0;
-    transform: translateX(6px);
+    transform: translateX(8px);
   }
 }
 .inspector-head {
@@ -744,10 +783,14 @@ button {
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 150ms ease, transform 120ms var(--ease-out);
+  transition:
+    background-color 150ms ease,
+    transform 160ms var(--ease-out);
 }
-.inspector-actions button:hover {
-  background: rgba(20, 18, 12, 0.08);
+@media (hover: hover) and (pointer: fine) {
+  .inspector-actions button:hover {
+    background: rgba(20, 18, 12, 0.08);
+  }
 }
 .inspector-actions button:active {
   transform: scale(0.97);
@@ -765,10 +808,37 @@ button {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 1ms !important;
-    transition-duration: 1ms !important;
+  /* Keep fades that explain state; drop movement and scaling. */
+  .tooltip,
+  .popover,
+  .inspector,
+  .tool,
+  .zoom-chip button,
+  .video-controls button,
+  .inspector-actions button,
+  .embed-card-open {
+    transform: none !important;
+  }
+  .frame-loading {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .material,
+  .popover,
+  .inspector {
+    background: #fff;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .material,
+  .popover,
+  .inspector {
+    background: #fff;
+    box-shadow: 0 0 0 1px var(--ink), var(--shadow-float);
   }
 }

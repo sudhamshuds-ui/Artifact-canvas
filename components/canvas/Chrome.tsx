@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Popover } from "@base-ui/react/popover";
+import { Tooltip } from "@base-ui/react/tooltip";
+import clsx from "clsx";
+import { useRef, useState } from "react";
 import type { Item, TextSize, Tool } from "./types";
 
 const Icon = {
@@ -47,6 +50,32 @@ const TOOLS: { id: Tool; label: string; key: string }[] = [
   { id: "section", label: "Section", key: "S" },
 ];
 
+/** Tooltip with an optional shortcut. Shares one delay group via the Provider in Chrome. */
+function Tip({ label, kbd, children, side = "top" }: { label: string; kbd?: string; children: React.ReactElement; side?: "top" | "left" }) {
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger render={children} />
+      <Tooltip.Portal>
+        <Tooltip.Positioner side={side} sideOffset={10}>
+          <Tooltip.Popup className="tooltip">
+            {label}
+            {kbd && <kbd>{kbd}</kbd>}
+          </Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  );
+}
+
+export function TipProvider({ children }: { children: React.ReactNode }) {
+  // First tooltip waits; neighbours open instantly while one is showing.
+  return (
+    <Tooltip.Provider delay={500} closeDelay={0} timeout={400}>
+      {children}
+    </Tooltip.Provider>
+  );
+}
+
 export function Toolbar({
   tool,
   setTool,
@@ -57,76 +86,65 @@ export function Toolbar({
   onAdd: (src: string) => void;
 }) {
   const [adding, setAdding] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   return (
-    <div className="toolbar" role="toolbar" aria-label="Canvas tools">
+    <div className="toolbar material" role="toolbar" aria-label="Canvas tools">
       {TOOLS.map((t) => (
-        <button
-          key={t.id}
-          type="button"
-          className={`tool${tool === t.id ? " is-on" : ""}`}
-          aria-pressed={tool === t.id}
-          aria-label={`${t.label} (${t.key})`}
-          data-tip={`${t.label}  ${t.key}`}
-          onClick={() => setTool(t.id)}
-        >
-          {Icon[t.id]}
-        </button>
+        <Tip key={t.id} label={t.label} kbd={t.key}>
+          <button
+            type="button"
+            className={clsx("tool", tool === t.id && "is-on")}
+            aria-pressed={tool === t.id}
+            aria-label={t.label}
+            onClick={() => setTool(t.id)}
+          >
+            {Icon[t.id]}
+          </button>
+        </Tip>
       ))}
       <span className="toolbar-divider" />
-      <button
-        type="button"
-        className={`tool${adding ? " is-on" : ""}`}
-        aria-label="Add a link or media"
-        data-tip="Add link or media"
-        onClick={() => setAdding((a) => !a)}
-      >
-        {Icon.plus}
-      </button>
-      {adding && (
-        <AddPopover
-          onClose={() => setAdding(false)}
-          onAdd={(src) => {
-            onAdd(src);
-            setAdding(false);
-          }}
-        />
-      )}
+      <Popover.Root open={adding} onOpenChange={setAdding}>
+        <Tip label="Add link or media">
+          <Popover.Trigger className={clsx("tool", adding && "is-open")} aria-label="Add a link or media">
+            {Icon.plus}
+          </Popover.Trigger>
+        </Tip>
+        <Popover.Portal>
+          <Popover.Positioner side="top" align="end" sideOffset={12}>
+            <Popover.Popup className="popover material" initialFocus={inputRef}>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const v = inputRef.current?.value.trim();
+                  if (!v) return;
+                  onAdd(v);
+                  setAdding(false);
+                }}
+              >
+                <input ref={inputRef} placeholder="Paste a URL, or /media/clip.mp4" spellCheck={false} aria-label="URL or media path" />
+              </form>
+              <p className="popover-note">Prototypes load live. You can also paste a link anywhere, or drop videos and images onto the canvas.</p>
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
     </div>
-  );
-}
-
-function AddPopover({ onAdd, onClose }: { onAdd: (src: string) => void; onClose: () => void }) {
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => ref.current?.focus(), []);
-  return (
-    <form
-      className="popover add-popover"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const v = ref.current?.value.trim();
-        if (v) onAdd(v);
-      }}
-    >
-      <input
-        ref={ref}
-        placeholder="Paste a URL, or /media/clip.mp4"
-        onKeyDown={(e) => e.key === "Escape" && onClose()}
-        spellCheck={false}
-      />
-      <p className="popover-note">Prototypes load live. Videos and images can also be dropped onto the canvas.</p>
-    </form>
   );
 }
 
 export function ZoomChip({ zoom, onFit, onReset }: { zoom: number; onFit: () => void; onReset: () => void }) {
   return (
-    <div className="zoom-chip">
-      <button type="button" aria-label="Fit everything (Shift 1)" data-tip="Fit all  ⇧1" onClick={onFit}>
-        {Icon.fit}
-      </button>
-      <button type="button" className="zoom-value" aria-label="Reset zoom to 100% (Shift 0)" data-tip="100%  ⇧0" onClick={onReset}>
-        {Math.round(zoom * 100)}%
-      </button>
+    <div className="zoom-chip material">
+      <Tip label="Fit all" kbd="⇧1">
+        <button type="button" aria-label="Fit everything" onClick={onFit}>
+          {Icon.fit}
+        </button>
+      </Tip>
+      <Tip label="Zoom to 100%" kbd="⇧0">
+        <button type="button" className="zoom-value" aria-label="Reset zoom to 100%" onClick={onReset}>
+          {Math.round(zoom * 100)}%
+        </button>
+      </Tip>
     </div>
   );
 }
@@ -161,7 +179,7 @@ export function Inspector({
   const kind = { section: "Section", embed: "Prototype", video: "Video", image: "Image", text: "Text" }[item.type];
 
   return (
-    <div className="inspector">
+    <div className="inspector material">
       <div className="inspector-head">
         <span>{kind}</span>
         <span className="inspector-dim">

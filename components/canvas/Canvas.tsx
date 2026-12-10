@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Inspector, Toolbar, ZoomChip } from "./Chrome";
+import { animate, type AnimationPlaybackControls } from "motion";
+import clsx from "clsx";
+import { Inspector, TipProvider, Toolbar, ZoomChip } from "./Chrome";
 import {
   boundsOf,
   childrenOf,
   clamp,
   detectType,
-  easeInOut,
   fitCamera,
   intersects,
   contains,
@@ -23,7 +24,7 @@ import { Overlay } from "./Overlay";
 import type { Camera, CanvasDoc, Handle, Item, Rect, TextItem, Tool } from "./types";
 
 type Gesture =
-  | { kind: "pan"; sx: number; sy: number; cam: Camera; clickId?: string; moved: boolean }
+  | { kind: "pan"; sx: number; sy: number; cam: Camera; clickId?: string; moved: boolean; samples: { x: number; y: number; t: number }[] }
   | { kind: "move"; sx: number; sy: number; orig: Map<string, { x: number; y: number }>; before: Item[]; moved: boolean; clickId: string }
   | { kind: "resize"; sx: number; sy: number; handle: Handle; orig: Item; before: Item[] }
   | { kind: "marquee"; start: { x: number; y: number }; base: string[] }
@@ -33,6 +34,8 @@ type Gesture =
 const CLICK_SLOP = 4;
 const MIN_SIZE = 40;
 const DEFAULT_FRAME = { w: 1280, h: 800 };
+/** Per-millisecond decay for pan momentum, the same feel as native scrolling. */
+const DECELERATION = 0.998;
 
 type CanvasProps = {
   initial: CanvasDoc;
@@ -100,7 +103,8 @@ export default function Canvas({
   const toggles = useRef(new Map<string, () => void>());
   const past = useRef<Item[][]>([]);
   const future = useRef<Item[][]>([]);
-  const flyRaf = useRef<number | null>(null);
+  const flyAnim = useRef<AnimationPlaybackControls | null>(null);
+  const glideRaf = useRef<number | null>(null);
 
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
@@ -125,34 +129,64 @@ export default function Canvas({
   }, [setItems]);
 
   // ---- camera ------------------------------------------------------------
+  /** Stop any camera motion: a fly-to or a momentum glide. Called on every new input. */
   const cancelFly = () => {
-    if (flyRaf.current) cancelAnimationFrame(flyRaf.current);
-    flyRaf.current = null;
+    flyAnim.current?.stop();
+    flyAnim.current = null;
+    if (glideRaf.current) cancelAnimationFrame(glideRaf.current);
+    glideRaf.current = null;
   };
 
+  const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /**
+   * Move the camera with a critically damped spring. It always starts from the
+   * camera's current position, so a new fly-to or any input can take over mid-flight.
+   */
   const flyTo = useCallback(
-    (target: Camera, ms = 560) => {
+    (target: Camera) => {
       cancelFly();
       const el = viewportRef.current;
-      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (!el || reduce) return setCam(target);
+      if (!el || reduceMotion()) return setCam(target);
       const vw = el.clientWidth, vh = el.clientHeight;
       const from = camRef.current;
-      // Interpolate the world point at the centre of the screen, and zoom on a log scale,
-      // so the camera travels in a straight line and zooming feels even.
+      // Travel the world point at the screen centre in a straight line and zoom on a
+      // log scale, so the move reads as one continuous motion.
       const c0 = toWorld(from, vw / 2, vh / 2);
       const c1 = toWorld(target, vw / 2, vh / 2);
-      const t0 = performance.now();
+      const lz0 = Math.log(from.z), lz1 = Math.log(target.z);
+      flyAnim.current = animate(0, 1, {
+        type: "spring",
+        bounce: 0,
+        duration: 0.55,
+        onUpdate: (p) => {
+          const z = Math.exp(lz0 + (lz1 - lz0) * p);
+          const cx = c0.x + (c1.x - c0.x) * p;
+          const cy = c0.y + (c1.y - c0.y) * p;
+          setCam({ z, x: vw / 2 - cx * z, y: vh / 2 - cy * z });
+        },
+      });
+    },
+    [setCam],
+  );
+
+  /** Carry a pan's release velocity forward and let it decay, like a native scroll view. */
+  const glide = useCallback(
+    (vx: number, vy: number) => {
+      cancelFly();
+      if (reduceMotion()) return;
+      let last = performance.now();
       const step = (now: number) => {
-        const p = clamp((now - t0) / ms, 0, 1);
-        const e = easeInOut(p);
-        const z = Math.exp(Math.log(from.z) + (Math.log(target.z) - Math.log(from.z)) * e);
-        const cx = c0.x + (c1.x - c0.x) * e;
-        const cy = c0.y + (c1.y - c0.y) * e;
-        setCam({ z, x: vw / 2 - cx * z, y: vh / 2 - cy * z });
-        flyRaf.current = p < 1 ? requestAnimationFrame(step) : null;
+        const dt = Math.min(32, now - last);
+        last = now;
+        const c = camRef.current;
+        setCam({ ...c, x: c.x + vx * dt, y: c.y + vy * dt });
+        const k = Math.pow(DECELERATION, dt);
+        vx *= k;
+        vy *= k;
+        glideRaf.current = Math.hypot(vx, vy) > 0.02 ? requestAnimationFrame(step) : null;
       };
-      flyRaf.current = requestAnimationFrame(step);
+      glideRaf.current = requestAnimationFrame(step);
     },
     [setCam],
   );
@@ -163,7 +197,8 @@ export default function Canvas({
       const b = boundsOf(itemsRef.current);
       if (!el || !b) return;
       const target = fitCamera(b, el.clientWidth, el.clientHeight, { padding: 72, maxZoom: 1, topInset: 24 });
-      animate ? flyTo(target) : setCam(target);
+      if (animate) flyTo(target);
+      else setCam(target);
     },
     [flyTo, setCam],
   );
@@ -173,16 +208,22 @@ export default function Canvas({
       const el = viewportRef.current;
       if (!el) return;
       const target = fitCamera(it, el.clientWidth, el.clientHeight, { padding: 56, maxZoom: 1, topInset: 40 });
-      animate ? flyTo(target) : setCam(target);
+      if (animate) flyTo(target);
+      else setCam(target);
     },
     [flyTo, setCam],
   );
 
-  const resetZoom = useCallback(() => {
-    const el = viewportRef.current;
-    if (!el) return;
-    flyTo(zoomAt(camRef.current, 1, el.clientWidth / 2, el.clientHeight / 2), 320);
-  }, [flyTo]);
+  const resetZoom = useCallback(
+    (animate = true) => {
+      const el = viewportRef.current;
+      if (!el) return;
+      const target = zoomAt(camRef.current, 1, el.clientWidth / 2, el.clientHeight / 2);
+      if (animate) flyTo(target);
+      else setCam(target);
+    },
+    [flyTo, setCam],
+  );
 
   // First frame: fit everything, or fly to ?focus=<id>.
   useLayoutEffect(() => {
@@ -331,7 +372,15 @@ export default function Canvas({
 
     const panning = e.button === 1 || tool === "hand" || spaceDown;
     if (panning || !editable) {
-      gesture.current = { kind: "pan", sx: e.clientX, sy: e.clientY, cam: camRef.current, clickId: panning ? undefined : id, moved: false };
+      gesture.current = {
+        kind: "pan",
+        sx: e.clientX,
+        sy: e.clientY,
+        cam: camRef.current,
+        clickId: panning ? undefined : id,
+        moved: false,
+        samples: [{ x: e.clientX, y: e.clientY, t: e.timeStamp }],
+      };
       vp.setPointerCapture(e.pointerId);
       setDragging(true);
       return;
@@ -446,6 +495,8 @@ export default function Canvas({
         const dx = e.clientX - g.sx, dy = e.clientY - g.sy;
         if (!g.moved && Math.hypot(dx, dy) < CLICK_SLOP) return;
         g.moved = true;
+        g.samples.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
+        if (g.samples.length > 6) g.samples.shift();
         setCam({ ...g.cam, x: g.cam.x + dx, y: g.cam.y + dy });
         return;
       }
@@ -516,6 +567,16 @@ export default function Canvas({
 
     switch (g.kind) {
       case "pan": {
+        if (g.moved) {
+          // Hand the release velocity to a momentum glide, unless the pointer had stopped.
+          const recent = g.samples.filter((p) => e.timeStamp - p.t < 100);
+          const first = recent[0];
+          if (first && recent.length > 1) {
+            const dt = Math.max(1, e.timeStamp - first.t);
+            const vx = (e.clientX - first.x) / dt, vy = (e.clientY - first.y) / dt;
+            if (Math.hypot(vx, vy) > 0.15) glide(vx, vy);
+          }
+        }
         // A tap in view mode: play/pause videos, open prototypes, zoom into everything else.
         if (!g.moved && g.clickId) {
           const it = itemsRef.current.find((i) => i.id === g.clickId);
@@ -604,13 +665,14 @@ export default function Canvas({
         setTool("select");
         return;
       }
-      if (e.shiftKey && e.code === "Digit1") return fitAll();
-      if (e.shiftKey && e.code === "Digit0") return resetZoom();
+      // Keyboard actions are instant: animating something pressed this often only adds lag.
+      if (e.shiftKey && e.code === "Digit1") return fitAll(false);
+      if (e.shiftKey && e.code === "Digit0") return resetZoom(false);
       if (mod && (e.key === "=" || e.key === "+" || e.key === "-")) {
         e.preventDefault();
         if (!el) return;
         const c = camRef.current;
-        flyTo(zoomAt(c, c.z * (e.key === "-" ? 1 / 1.5 : 1.5), el.clientWidth / 2, el.clientHeight / 2), 200);
+        setCam(zoomAt(c, c.z * (e.key === "-" ? 1 / 1.5 : 1.5), el.clientWidth / 2, el.clientHeight / 2));
         return;
       }
 
@@ -664,7 +726,7 @@ export default function Canvas({
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
     };
-  }, [activeId, editable, fitAll, resetZoom, flyTo, undo, redo, duplicateSelected, deleteSelected, remember, setItems]);
+  }, [activeId, editable, fitAll, resetZoom, setCam, undo, redo, duplicateSelected, deleteSelected, remember, setItems]);
 
   // ---- paste a URL / drop a file (editing only) ---------------------------
   useEffect(() => {
@@ -742,15 +804,12 @@ export default function Canvas({
             : undefined;
 
   return (
-    <div className={`canvas${editable ? " is-editable" : " is-view"}${ready ? " is-ready" : ""}`}>
+    <TipProvider>
+    <div className={clsx("canvas", editable ? "is-editable" : "is-view", ready && "is-ready")}>
       <div
         ref={viewportRef}
-        className={`viewport${dragging ? " is-dragging" : ""}${tool !== "select" || spaceDown ? " is-tool" : ""}`}
-        style={{
-          cursor,
-          backgroundPosition: `${cam.x}px ${cam.y}px`,
-          backgroundSize: `${24 * gridScale(cam.z)}px ${24 * gridScale(cam.z)}px`,
-        }}
+        className={clsx("viewport", dragging && "is-dragging", (tool !== "select" || spaceDown) && "is-tool")}
+        style={{ cursor }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -759,6 +818,7 @@ export default function Canvas({
         onDragOver={(e) => editable && e.preventDefault()}
         onDrop={onDrop}
       >
+        <Grid cam={cam} />
         <div
           className="world"
           style={{ transform: `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})`, ["--iz" as string]: 1 / cam.z }}
@@ -792,7 +852,7 @@ export default function Canvas({
         />
       </div>
 
-      <header className="brand">
+      <header className="brand material">
         <span className="brand-name">Playground</span>
         {editable ? (
           <span className={`status status-${saveState}`}>
@@ -809,7 +869,6 @@ export default function Canvas({
 
       {editable && single && !editingText && (
         <Inspector
-          key={single.id}
           item={single}
           onBeginEdit={() => {
             if (inspectorSnap.current !== itemsRef.current) {
@@ -823,17 +882,29 @@ export default function Canvas({
         />
       )}
 
-      <ZoomChip zoom={cam.z} onFit={() => fitAll()} onReset={resetZoom} />
+      <ZoomChip zoom={cam.z} onFit={() => fitAll()} onReset={() => resetZoom()} />
     </div>
+    </TipProvider>
   );
 }
 
-/** Keep grid dots at a comfortable spacing across zoom levels. */
-function gridScale(z: number) {
-  let s = z;
-  while (s < 0.6) s *= 2;
-  while (s > 1.6) s /= 2;
-  return s;
+/**
+ * Two dot grids, one twice as dense as the other. As you zoom, the spacing doubles
+ * and the denser layer fades out, so the grid never jumps.
+ */
+function Grid({ cam }: { cam: Camera }) {
+  const BASE = 24;
+  const level = Math.log2(cam.z);
+  const octave = Math.floor(level);
+  const t = level - octave; // 0..1 within this octave
+  const size = BASE * Math.pow(2, t); // 24..48 screen px
+  const pos = `${cam.x}px ${cam.y}px`;
+  return (
+    <>
+      <div className="grid" style={{ backgroundSize: `${size}px ${size}px`, backgroundPosition: pos, opacity: 0.35 + 0.65 * t }} />
+      <div className="grid" style={{ backgroundSize: `${size / 2}px ${size / 2}px`, backgroundPosition: pos, opacity: 1 - t }} />
+    </>
+  );
 }
 
 const roundRect = (r: Rect) => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h) });
