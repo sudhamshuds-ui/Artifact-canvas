@@ -34,7 +34,34 @@ const CLICK_SLOP = 4;
 const MIN_SIZE = 40;
 const DEFAULT_FRAME = { w: 1280, h: 800 };
 
-export default function Canvas({ initial, editable }: { initial: CanvasDoc; editable: boolean }) {
+type CanvasProps = {
+  initial: CanvasDoc;
+  editable: boolean;
+  /** Save edits to content/canvas.json through the local API. */
+  persist?: boolean;
+  /** Load prototypes live. When false they show as link cards. */
+  allowEmbeds?: boolean;
+  onChange?: (doc: CanvasDoc) => void;
+  /** Turns a dropped file into a URL. Defaults to the local upload API. */
+  uploadFile?: (file: File) => Promise<string | null>;
+};
+
+async function uploadToApi(file: File) {
+  const body = new FormData();
+  body.append("file", file);
+  const res = await fetch("/api/upload", { method: "POST", body });
+  if (!res.ok) return null;
+  return ((await res.json()) as { src: string }).src;
+}
+
+export default function Canvas({
+  initial,
+  editable,
+  persist = true,
+  allowEmbeds = true,
+  onChange,
+  uploadFile = uploadToApi,
+}: CanvasProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
 
@@ -176,8 +203,11 @@ export default function Canvas({ initial, editable }: { initial: CanvasDoc; edit
 
   // ---- saving (local dev only) ---------------------------------------------
   const firstSave = useRef(true);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
   useEffect(() => {
-    if (!editable) return;
+    onChangeRef.current?.({ version: 1, items });
+    if (!editable || !persist) return;
     if (firstSave.current) {
       firstSave.current = false;
       return;
@@ -196,7 +226,7 @@ export default function Canvas({ initial, editable }: { initial: CanvasDoc; edit
       }
     }, 500);
     return () => clearTimeout(t);
-  }, [items, editable]);
+  }, [items, editable, persist]);
 
   // ---- helpers -----------------------------------------------------------
   const local = (e: { clientX: number; clientY: number }) => {
@@ -348,7 +378,7 @@ export default function Canvas({ initial, editable }: { initial: CanvasDoc; edit
           setEditingText(id);
           return;
         }
-        if (item.type === "embed") {
+        if (item.type === "embed" && allowEmbeds) {
           setActiveId(id);
           return;
         }
@@ -493,7 +523,7 @@ export default function Canvas({ initial, editable }: { initial: CanvasDoc; edit
           if (it.type === "video") toggles.current.get(it.id)?.();
           else if (it.type === "embed") {
             focusItem(it);
-            setActiveId(it.id);
+            if (allowEmbeds) setActiveId(it.id);
           } else if (it.type !== "text") focusItem(it);
         }
         break;
@@ -659,11 +689,8 @@ export default function Canvas({ initial, editable }: { initial: CanvasDoc; edit
     const p = local(e);
     const world = toWorld(camRef.current, p.x, p.y);
     for (const [i, file] of files.entries()) {
-      const body = new FormData();
-      body.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body });
-      if (!res.ok) continue;
-      const { src } = (await res.json()) as { src: string };
+      const src = await uploadFile(file);
+      if (!src) continue;
       await addFromSource(src, { x: world.x + i * 40, y: world.y + i * 40 });
     }
   };
@@ -748,6 +775,7 @@ export default function Canvas({ initial, editable }: { initial: CanvasDoc; edit
               onMeasure={onMeasure}
               registerToggle={registerToggle}
               root={root}
+              allowEmbeds={allowEmbeds}
             />
           ))}
         </div>
@@ -768,7 +796,7 @@ export default function Canvas({ initial, editable }: { initial: CanvasDoc; edit
         <span className="brand-name">Playground</span>
         {editable ? (
           <span className={`status status-${saveState}`}>
-            {saveState === "saving" ? "Saving…" : saveState === "error" ? "Couldn't save" : "Saved"}
+            {!persist ? "Editing · changes aren't saved" : saveState === "saving" ? "Saving…" : saveState === "error" ? "Couldn't save" : "Saved"}
           </span>
         ) : (
           <span className="brand-hint">Scroll to move · pinch to zoom · click to play</span>

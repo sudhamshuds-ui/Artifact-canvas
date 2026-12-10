@@ -12,6 +12,7 @@ type CommonProps = {
   onMeasure: (id: string, h: number) => void;
   registerToggle: (id: string, fn: (() => void) | null) => void;
   root: HTMLElement | null;
+  allowEmbeds: boolean;
 };
 
 const box = (it: Item): React.CSSProperties => ({
@@ -22,6 +23,31 @@ const box = (it: Item): React.CSSProperties => ({
 
 function SectionView({ item }: { item: SectionItem }) {
   return <div className="item section" data-item-id={item.id} style={box(item)} />;
+}
+
+function EmbedCard({ item }: { item: EmbedItem }) {
+  let host = item.url;
+  try {
+    host = new URL(item.url).host;
+  } catch {}
+  return (
+    <div className="item frame embed embed-card" data-item-id={item.id} style={box(item)}>
+      {item.poster && <img className="poster" src={item.poster} alt="" draggable={false} />}
+      <div className="embed-card-body">
+        <span className="embed-card-title">{item.title}</span>
+        <span className="embed-card-host">{host}</span>
+        <a
+          className="embed-card-open"
+          href={item.url}
+          target="_blank"
+          rel="noreferrer"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          Open live ↗
+        </a>
+      </div>
+    </div>
+  );
 }
 
 function EmbedView({ item, active, visible }: { item: EmbedItem; active: boolean; visible: boolean }) {
@@ -243,7 +269,11 @@ export const ItemView = memo(function ItemView(props: CommonProps & { item: Item
     case "section":
       return <SectionView item={item} />;
     case "embed":
-      return <EmbedView item={item} active={props.active} visible={props.visible} />;
+      return props.allowEmbeds ? (
+        <EmbedView item={item} active={props.active} visible={props.visible} />
+      ) : (
+        <EmbedCard item={item} />
+      );
     case "video":
       return <VideoView item={item} root={props.root} registerToggle={props.registerToggle} />;
     case "image":

@@ -54,3 +54,7 @@ components/canvas/
   Chrome.tsx               toolbar, zoom chip, inspector
 content/canvas.json        the layout
 ```
+
+## Standalone preview
+
+`npm run preview` builds `preview/dist/index.html`: the whole canvas as one self-contained page, with a Visitor/Editor switch. Edits there aren't saved, and prototypes show as link cards. It's for hosts that block iframes of other sites, such as a Claude artifact.

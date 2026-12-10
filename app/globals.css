@@ -180,6 +180,48 @@ button {
   }
 }
 
+/* Link card shown where live embeds aren't allowed. */
+.embed-card {
+  background: linear-gradient(160deg, #fbfaf8, #efede8);
+}
+.embed-card-body {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 18px;
+  text-align: center;
+}
+.embed-card-title {
+  font-size: 72px;
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  color: var(--ink);
+}
+.embed-card-host {
+  font-family: var(--font-mono);
+  font-size: 26px;
+  color: var(--ink-3);
+}
+.embed-card-open {
+  margin-top: 18px;
+  padding: 20px 34px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 26px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: transform 120ms var(--ease-out), opacity 150ms ease;
+}
+.embed-card-open:hover {
+  opacity: 0.88;
+}
+.embed-card-open:active {
+  transform: scale(0.97);
+}
+
 /* ---------- video ---------- */
 
 .video-controls {
