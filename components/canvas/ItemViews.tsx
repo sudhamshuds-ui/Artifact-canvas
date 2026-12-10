@@ -6,7 +6,8 @@ import type { EmbedItem, ImageItem, Item, SectionItem, TextItem, VideoItem } fro
 type CommonProps = {
   editable: boolean;
   active: boolean;
-  visible: boolean;
+  /** On screen and big enough to be worth running live. */
+  live: boolean;
   editingText: boolean;
   onTextCommit: (id: string, text: string) => void;
   onMeasure: (id: string, h: number) => void;
@@ -50,32 +51,84 @@ function EmbedCard({ item }: { item: EmbedItem }) {
   );
 }
 
-function EmbedView({ item, active, visible }: { item: EmbedItem; active: boolean; visible: boolean }) {
-  // Mount the live page the first time it scrolls into view, then keep it so its state survives panning.
-  // Mounted on the client only: a server-rendered iframe can finish loading before
-  // React attaches onLoad, which would leave it hidden.
+/**
+ * Start iframes one at a time, so several prototypes coming into view at once
+ * don't all parse and boot in the same frame.
+ */
+const mountQueue: (() => void)[] = [];
+let mountBusy = false;
+function queueMount(fn: () => void) {
+  mountQueue.push(fn);
+  if (!mountBusy) drainMounts();
+}
+function drainMounts() {
+  const next = mountQueue.shift();
+  if (!next) {
+    mountBusy = false;
+    return;
+  }
+  mountBusy = true;
+  next();
+  setTimeout(drainMounts, 300);
+}
+
+function EmbedView({ item, active, live }: { item: EmbedItem; active: boolean; live: boolean }) {
+  // Client-only mount: a server-rendered iframe can finish loading before React
+  // attaches onLoad. Prototypes run only while they're on screen and big enough to
+  // see, or being used. They unload after a few seconds otherwise, so nothing keeps
+  // burning CPU as a thumbnail; the delay avoids reloading on a quick zoom out and in.
   const [mounted, setMounted] = useState(false);
   const [loaded, setLoaded] = useState(false);
+
   useEffect(() => {
-    if (visible) setMounted(true);
-  }, [visible]);
+    if (!(live || active) || mounted) return;
+    let cancelled = false;
+    queueMount(() => !cancelled && setMounted(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [live, active, mounted]);
+
+  useEffect(() => {
+    if (!mounted || live || active) return;
+    const t = setTimeout(() => {
+      setMounted(false);
+      setLoaded(false);
+    }, 6000);
+    return () => clearTimeout(t);
+  }, [mounted, live, active]);
+
   useEffect(() => {
     if (!mounted || loaded) return;
     const t = setTimeout(() => setLoaded(true), 5000);
     return () => clearTimeout(t);
   }, [mounted, loaded]);
 
+  let host = item.url;
+  try {
+    host = new URL(item.url).host;
+  } catch {}
+
   return (
     <div className={`item frame embed${active ? " is-active" : ""}`} data-item-id={item.id} style={box(item)}>
-      {item.poster && <img className="poster" src={item.poster} alt="" draggable={false} />}
-      {!loaded && !item.poster && <div className="frame-loading" />}
+      {item.poster ? (
+        <img className="poster" src={item.poster} alt="" draggable={false} />
+      ) : (
+        !loaded && (
+          <div className="embed-placeholder">
+            <span className="embed-card-title">{item.title}</span>
+            <span className="embed-card-host">{host}</span>
+          </div>
+        )
+      )}
+      {mounted && !loaded && <div className="frame-loading" />}
       {mounted && (
         <iframe
           src={item.url}
           title={item.title}
           className={loaded ? "is-loaded" : undefined}
           onLoad={() => setLoaded(true)}
-          allow="fullscreen; autoplay; clipboard-write; accelerometer; gyroscope; web-share"
+          allow="fullscreen; autoplay; clipboard-write; accelerometer; gyroscope"
         />
       )}
       {!active && (
@@ -228,18 +281,17 @@ function TextView({
     return () => ro.disconnect();
   }, [item.id, item.h, onMeasure]);
 
-  useEffect(() => {
+  // Focus in the same commit that turns editing on, so no keystroke is lost.
+  // (The pointerdown that creates the box prevents its default, so focus stays here.)
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!editing || !el) return;
-    const raf = requestAnimationFrame(() => {
-      el.focus();
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      const sel = window.getSelection();
-      sel?.removeAllRanges();
-      sel?.addRange(range);
-    });
-    return () => cancelAnimationFrame(raf);
+    el.focus();
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
   }, [editing]);
 
   return (
@@ -270,7 +322,7 @@ export const ItemView = memo(function ItemView(props: CommonProps & { item: Item
       return <SectionView item={item} />;
     case "embed":
       return props.allowEmbeds ? (
-        <EmbedView item={item} active={props.active} visible={props.visible} />
+        <EmbedView item={item} active={props.active} live={props.live} />
       ) : (
         <EmbedCard item={item} />
       );

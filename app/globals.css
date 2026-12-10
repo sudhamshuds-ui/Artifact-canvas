@@ -69,6 +69,7 @@ button {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  will-change: transform, opacity;
   background-image: radial-gradient(circle at 1px 1px, var(--dot) 1px, transparent 0);
 }
 
@@ -135,20 +136,39 @@ button {
   opacity: 1;
 }
 
+/* Loading sheen: a gradient moved with transform, so it never repaints. */
 .frame-loading {
   position: absolute;
   inset: 0;
-  background: linear-gradient(100deg, #f3f2ef 30%, #fafaf8 50%, #f3f2ef 70%);
-  background-size: 300% 100%;
-  animation: shimmer 1.6s linear infinite;
+  overflow: hidden;
+  z-index: 1;
+  pointer-events: none;
 }
-@keyframes shimmer {
+.frame-loading::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.7) 50%, transparent 70%);
+  animation: sheen 1.4s linear infinite;
+}
+@keyframes sheen {
   from {
-    background-position: 100% 0;
+    transform: translateX(-100%);
   }
   to {
-    background-position: 0 0;
+    transform: translateX(100%);
   }
+}
+
+/* Shown until a prototype is big enough on screen to run live. */
+.embed-placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 18px;
+  background: linear-gradient(160deg, #fbfaf8, #efede8);
 }
 
 .embed.is-active {
@@ -332,6 +352,8 @@ button {
   position: absolute;
   top: 0;
   left: 0;
+  /* Width changes every frame while zooming; keep that work inside each element. */
+  contain: layout style;
 }
 
 .label {
@@ -449,6 +471,14 @@ button {
 .handle-edge {
   background: transparent;
   box-shadow: none;
+}
+.handle-n,
+.handle-s {
+  height: 8px;
+}
+.handle-e,
+.handle-w {
+  width: 8px;
 }
 .handle-nw,
 .handle-se {
@@ -819,7 +849,7 @@ button {
   .embed-card-open {
     transform: none !important;
   }
-  .frame-loading {
+  .frame-loading::after {
     animation: none;
   }
 }

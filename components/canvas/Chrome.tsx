@@ -132,7 +132,16 @@ export function Toolbar({
   );
 }
 
-export function ZoomChip({ zoom, onFit, onReset }: { zoom: number; onFit: () => void; onReset: () => void }) {
+export function ZoomChip({
+  zoomRef,
+  onFit,
+  onReset,
+}: {
+  /** The camera writes the live percentage here directly while it moves. */
+  zoomRef: React.Ref<HTMLSpanElement>;
+  onFit: () => void;
+  onReset: () => void;
+}) {
   return (
     <div className="zoom-chip material">
       <Tip label="Fit all" kbd="⇧1">
@@ -142,7 +151,8 @@ export function ZoomChip({ zoom, onFit, onReset }: { zoom: number; onFit: () => 
       </Tip>
       <Tip label="Zoom to 100%" kbd="⇧0">
         <button type="button" className="zoom-value" aria-label="Reset zoom to 100%" onClick={onReset}>
-          {Math.round(zoom * 100)}%
+          {/* Text is written by the camera each frame, so React never owns it. */}
+          <span ref={zoomRef} />
         </button>
       </Tip>
     </div>

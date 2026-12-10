@@ -20,7 +20,7 @@ import {
   zoomAt,
 } from "./geometry";
 import { ItemView } from "./ItemViews";
-import { Overlay } from "./Overlay";
+import { Overlay, syncOverlay } from "./Overlay";
 import type { Camera, CanvasDoc, Handle, Item, Rect, TextItem, Tool } from "./types";
 
 type Gesture =
@@ -34,6 +34,8 @@ type Gesture =
 const CLICK_SLOP = 4;
 const MIN_SIZE = 40;
 const DEFAULT_FRAME = { w: 1280, h: 800 };
+/** A prototype runs live once it's at least this wide on screen (px). */
+const LIVE_MIN_WIDTH = 360;
 /** Per-millisecond decay for pan momentum, the same feel as native scrolling. */
 const DECELERATION = 0.998;
 
@@ -77,12 +79,56 @@ export default function Canvas({
     setItemsState(value);
   }, []);
 
-  const [cam, setCamState] = useState<Camera>({ x: 0, y: 0, z: 1 });
+  // ---- camera --------------------------------------------------------------
+  // The live camera lives in a ref and is written straight to the DOM once per frame.
+  // React only hears about it once motion settles (`cam`), for things that don't need
+  // to track every frame: which prototypes to load, counter-scaled controls.
+  const [cam, setSettledCam] = useState<Camera>({ x: 0, y: 0, z: 1 });
   const camRef = useRef(cam);
-  const setCam = useCallback((c: Camera) => {
-    camRef.current = c;
-    setCamState(c);
+  const worldRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const gridARef = useRef<HTMLDivElement>(null);
+  const gridBRef = useRef<HTMLDivElement>(null);
+  const zoomTextRef = useRef<HTMLSpanElement>(null);
+  const frameRaf = useRef<number | null>(null);
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const moving = useRef(false);
+  /** Viewport position, cached: reading it on every pointer event would force a layout. */
+  const vpRect = useRef({ left: 0, top: 0 });
+
+  const applyCamera = useCallback(() => {
+    frameRaf.current = null;
+    const c = camRef.current;
+    const world = worldRef.current;
+    if (world) {
+      world.style.transform = `translate3d(${c.x}px, ${c.y}px, 0) scale(${c.z})`;
+      if (!moving.current) {
+        // Promote the world to its own layer only while it moves: panning then only
+        // moves pixels. Dropping it afterwards lets the browser re-raster crisply.
+        moving.current = true;
+        world.style.willChange = "transform";
+      }
+    }
+    syncGrid(gridARef.current, gridBRef.current, c);
+    syncOverlay(overlayRef.current, c);
+    if (zoomTextRef.current) zoomTextRef.current.textContent = `${Math.round(c.z * 100)}%`;
+
+    if (settleTimer.current) clearTimeout(settleTimer.current);
+    settleTimer.current = setTimeout(() => {
+      moving.current = false;
+      if (worldRef.current) worldRef.current.style.willChange = "";
+      setSettledCam(camRef.current);
+    }, 140);
   }, []);
+
+  const setCam = useCallback(
+    (c: Camera) => {
+      camRef.current = c;
+      // Coalesce: many wheel or pointer events can arrive within one frame.
+      if (frameRaf.current == null) frameRaf.current = requestAnimationFrame(applyCamera);
+    },
+    [applyCamera],
+  );
 
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [ready, setReady] = useState(false);
@@ -235,8 +281,19 @@ export default function Canvas({
     const target = focus && itemsRef.current.find((i) => i.id === focus);
     if (target) focusItem(target, false);
     else fitAll(false);
+    if (frameRaf.current != null) cancelAnimationFrame(frameRaf.current);
+    applyCamera();
+    setSettledCam(camRef.current);
     setReady(true);
-    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      vpRect.current = { left: r.left, top: r.top };
+    };
+    measure();
+    const ro = new ResizeObserver(() => {
+      measure();
+      setSize({ w: el.clientWidth, h: el.clientHeight });
+    });
     ro.observe(el);
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -271,7 +328,7 @@ export default function Canvas({
 
   // ---- helpers -----------------------------------------------------------
   const local = (e: { clientX: number; clientY: number }) => {
-    const r = viewportRef.current!.getBoundingClientRect();
+    const r = vpRect.current;
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
 
@@ -619,7 +676,7 @@ export default function Canvas({
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       cancelFly();
-      const r = el.getBoundingClientRect();
+      const r = vpRect.current;
       const c = camRef.current;
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1;
       if (e.ctrlKey || e.metaKey) {
@@ -782,12 +839,18 @@ export default function Canvas({
     else toggles.current.delete(id);
   }, []);
 
+  // Re-position the overlay whenever React re-renders it (new selection, moved items).
+  useLayoutEffect(() => {
+    syncOverlay(overlayRef.current, camRef.current);
+  });
+
   // ---- render --------------------------------------------------------------
   const ordered = useMemo(() => paintOrder(items), [items]);
-  const view = useMemo(() => {
-    const margin = 400 / cam.z;
-    return { x: -cam.x / cam.z - margin, y: -cam.y / cam.z - margin, w: size.w / cam.z + margin * 2, h: size.h / cam.z + margin * 2 };
-  }, [cam, size]);
+  // What's on screen, by the settled camera.
+  const view = useMemo(
+    () => ({ x: -cam.x / cam.z, y: -cam.y / cam.z, w: size.w / cam.z, h: size.h / cam.z }),
+    [cam, size],
+  );
 
   const single = selected.length === 1 ? items.find((i) => i.id === selected[0]) : undefined;
   const inspectorSnap = useRef<Item[] | null>(null);
@@ -818,10 +881,12 @@ export default function Canvas({
         onDragOver={(e) => editable && e.preventDefault()}
         onDrop={onDrop}
       >
-        <Grid cam={cam} />
+        <div className="grid" ref={gridARef} />
+        <div className="grid" ref={gridBRef} />
         <div
+          ref={worldRef}
           className="world"
-          style={{ transform: `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})`, ["--iz" as string]: 1 / cam.z }}
+          style={{ ["--iz" as string]: 1 / cam.z }}
         >
           {ordered.map((it) => (
             <ItemView
@@ -829,7 +894,7 @@ export default function Canvas({
               item={it}
               editable={editable}
               active={activeId === it.id}
-              visible={intersects(view, it)}
+              live={intersects(view, it) && it.w * cam.z >= LIVE_MIN_WIDTH}
               editingText={editingText === it.id}
               onTextCommit={onTextCommit}
               onMeasure={onMeasure}
@@ -841,7 +906,7 @@ export default function Canvas({
         </div>
 
         <Overlay
-          cam={cam}
+          ref={overlayRef}
           items={ordered}
           selected={editable ? selected : []}
           hovered={hovered}
@@ -882,30 +947,38 @@ export default function Canvas({
         />
       )}
 
-      <ZoomChip zoom={cam.z} onFit={() => fitAll()} onReset={() => resetZoom()} />
+      <ZoomChip zoomRef={zoomTextRef} onFit={() => fitAll()} onReset={() => resetZoom()} />
     </div>
     </TipProvider>
   );
 }
 
 /**
- * Two dot grids, one twice as dense as the other. As you zoom, the spacing doubles
- * and the denser layer fades out, so the grid never jumps.
+ * Two dot grids, one twice as dense. As you zoom the spacing doubles and the denser
+ * layer fades out, so the grid never jumps. Each layer is one tile larger than the
+ * screen and moved with transform, so panning repaints nothing.
  */
-function Grid({ cam }: { cam: Camera }) {
-  const BASE = 24;
+const GRID = 24;
+function syncGrid(a: HTMLDivElement | null, b: HTMLDivElement | null, cam: Camera) {
+  if (!a || !b) return;
   const level = Math.log2(cam.z);
-  const octave = Math.floor(level);
-  const t = level - octave; // 0..1 within this octave
-  const size = BASE * Math.pow(2, t); // 24..48 screen px
-  const pos = `${cam.x}px ${cam.y}px`;
-  return (
-    <>
-      <div className="grid" style={{ backgroundSize: `${size}px ${size}px`, backgroundPosition: pos, opacity: 0.35 + 0.65 * t }} />
-      <div className="grid" style={{ backgroundSize: `${size / 2}px ${size / 2}px`, backgroundPosition: pos, opacity: 1 - t }} />
-    </>
-  );
+  const t = level - Math.floor(level);
+  const size = GRID * Math.pow(2, t); // 24..48 screen px
+  const place = (el: HTMLDivElement, s: number, opacity: number) => {
+    const key = s.toFixed(2);
+    if (el.dataset.s !== key) {
+      el.dataset.s = key;
+      el.style.backgroundSize = `${s}px ${s}px`;
+      el.style.inset = `-${Math.ceil(s)}px`;
+    }
+    const ox = mod(cam.x, s), oy = mod(cam.y, s);
+    el.style.transform = `translate3d(${ox}px, ${oy}px, 0)`;
+    el.style.opacity = String(opacity);
+  };
+  place(a, size, 0.35 + 0.65 * t);
+  place(b, size / 2, 1 - t);
 }
+const mod = (n: number, m: number) => ((n % m) + m) % m;
 
 const roundRect = (r: Rect) => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h) });
 
