@@ -56,6 +56,3 @@ export type Rect = { x: number; y: number; w: number; h: number };
 export type Tool = "select" | "hand" | "text" | "section";
 
 export type Handle = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
-
-export const isMedia = (item: Item): item is EmbedItem | VideoItem | ImageItem =>
-  item.type === "embed" || item.type === "video" || item.type === "image";

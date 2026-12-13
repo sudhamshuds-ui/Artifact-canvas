@@ -40,7 +40,8 @@
       "x": 80,
       "y": 120,
       "w": 1280,
-      "h": 800
+      "h": 800,
+      "poster": "/media/posters/forage-kitchen.png"
     },
     {
       "id": "forage-style-lab",
@@ -51,7 +52,8 @@
       "x": 1440,
       "y": 120,
       "w": 1280,
-      "h": 800
+      "h": 800,
+      "poster": "/media/posters/forage-style-lab.png"
     },
     {
       "id": "sec-prototypes",
@@ -71,7 +73,8 @@
       "x": 80,
       "y": 1320,
       "w": 1280,
-      "h": 800
+      "h": 800,
+      "poster": "/media/posters/checkpoint.png"
     },
     {
       "id": "field",
@@ -82,7 +85,8 @@
       "x": 1440,
       "y": 1320,
       "w": 1280,
-      "h": 800
+      "h": 800,
+      "poster": "/media/posters/field.png"
     },
     {
       "id": "sec-experiments",

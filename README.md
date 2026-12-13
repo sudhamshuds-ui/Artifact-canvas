@@ -15,30 +15,33 @@ Open http://localhost:3000. In dev the canvas is **editable** and every change s
 
 | Action | How |
 |---|---|
-| Move | Drag. Dragging a section moves everything inside it |
-| Resize | Drag a corner or edge. Shift keeps proportions (images keep them by default) |
-| Select many | Shift-click, or drag a box on empty canvas |
-| Text | `T`, click, type. Double-click or Enter to edit again |
+| Move & snap | Drag (snaps to sibling edges & centers; hold `Alt` to bypass). Dragging or nudging a section moves everything inside it |
+| Resize | Drag a corner or edge, or edit `W`/`H` and frame presets in the Inspector. `Shift` keeps proportions (images keep them by default) |
+| Rename inline | Double-click any frame or section label |
+| Select many | `Shift`-click, or drag a box on empty canvas (unlocks Align, Tidy row, and Wrap section) |
+| Text | `T`, click, type. Double-click or `Enter` to edit again |
 | Section | `S`, then drag out an area |
-| Add a prototype or media | `+` in the toolbar, or paste a URL anywhere on the canvas |
-| Add a video or image file | Drop it onto the canvas (saved into `public/media`) |
-| Use a prototype | Double-click it. Click outside to go back |
-| Pan / zoom | Scroll, or Space-drag / `H`. Pinch or Cmd-scroll to zoom |
-| Fit all / 100% | Shift 1 / Shift 0 |
-| Undo, redo, duplicate, delete | Cmd Z, Cmd Shift Z, Cmd D, Backspace |
+| Add a prototype or media | `+` in the toolbar, paste a URL anywhere, or drop WebM/MP4/GIF/images onto the canvas |
+| Capture crisp posters | Click **Capture** in a prototype's Inspector, or run `npm run posters` (`--all` to refresh existing ones) |
+| Use a prototype | Double-click it, or click **Interact** in the Inspector. Click **Done** in the top bar (or outside) to exit |
+| Preview visitor mode | Toggle **Edit / View** in the top-left pill |
+| Pan / zoom | Scroll, or `Space`-drag / `H`. Pinch or `Cmd`-scroll to zoom |
+| Fit all / selection / 100% | `Shift 1` / `Shift 2` / `Shift 0` |
+| Undo, redo, duplicate, delete | `Cmd Z`, `Cmd Shift Z`, `Cmd D`, `Backspace` |
 
-Select an item to edit its title, tag, URL and poster in the panel on the right.
+Select an item to edit its size, presets, title, tag, URL, poster, and shareable link in the panel on the right.
 
 ## Viewing
 
-- Scroll to move, pinch or Cmd-scroll to zoom
-- Click a prototype to fly to it and use it; click outside to leave
+- Scroll to move, pinch or `Cmd`-scroll (or the zoom chip) to zoom
+- Use the bottom jump dock (`[`, `]`, or `Cmd K`) to jump across sections and step through works
+- Click a prototype to fly to it and interact; click **Done** or outside to exit, or **↗** to open the live website
 - Click a video to play or pause it
-- Link to one item with `?focus=<item id>`, for example `/?focus=checkpoint`
+- Link directly to any item with `?focus=<item id>`, for example `/?focus=checkpoint`
 
 ## Notes
 
-- Prototypes load in iframes. If one shows blank, its site may block embedding: allow it with a `Content-Security-Policy: frame-ancestors` header that includes this site's domain.
+- Prototypes load in iframes once large enough on screen and show crisp captured posters when zoomed out. If a site blocks embedding, allow it with a `Content-Security-Policy: frame-ancestors` header that includes this site's domain.
 - Keep videos small (H.264 MP4 or WebM, around 1080p, a few MB). For large files, host them elsewhere (e.g. Vercel Blob) and paste the URL.
 - `.claude/skills/` contains Emil Kowalski's design engineering skills (MIT), used to guide the motion and interaction polish.
 
@@ -46,12 +49,15 @@ Select an item to edit its title, tag, URL and poster in the panel on the right.
 
 ```
 app/page.tsx               loads content/canvas.json
-app/api/layout, api/upload local-only save and upload
+app/api/layout, upload,    local-only save, media upload, and 2x poster capture
+        poster
 components/canvas/
-  Canvas.tsx               camera, gestures, selection, history, keyboard
+  Canvas.tsx               camera, gestures, snapping, selection, history, keyboard
   ItemViews.tsx            sections, prototypes, videos, images, text
-  Overlay.tsx              labels, selection and handles (screen space)
-  Chrome.tsx               toolbar, zoom chip, inspector
+  Overlay.tsx              labels, inline rename, guides, selection, hints, video controls (screen space)
+  Chrome.tsx               toolbar, visitor jump dock, zoom chip/menu, inspector, multi-select
+lib/poster.ts              cross-platform headless Chrome poster capture helper
+scripts/capture-posters.mjs batch CLI poster capture (`npm run posters`)
 content/canvas.json        the layout
 ```
 

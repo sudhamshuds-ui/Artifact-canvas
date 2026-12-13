@@ -3,6 +3,16 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { EmbedItem, ImageItem, Item, SectionItem, TextItem, VideoItem } from "./types";
 
+export type VideoControlHandle = {
+  togglePlay: () => void;
+  toggleMute: () => void;
+};
+
+export type VideoStatus = {
+  playing: boolean;
+  muted: boolean;
+};
+
 type CommonProps = {
   editable: boolean;
   active: boolean;
@@ -11,7 +21,8 @@ type CommonProps = {
   editingText: boolean;
   onTextCommit: (id: string, text: string) => void;
   onMeasure: (id: string, h: number) => void;
-  registerToggle: (id: string, fn: (() => void) | null) => void;
+  registerVideo: (id: string, handle: VideoControlHandle | null) => void;
+  onVideoState: (id: string, state: VideoStatus) => void;
   root: HTMLElement | null;
   allowEmbeds: boolean;
 };
@@ -27,10 +38,7 @@ function SectionView({ item }: { item: SectionItem }) {
 }
 
 function EmbedCard({ item }: { item: EmbedItem }) {
-  let host = item.url;
-  try {
-    host = new URL(item.url).host;
-  } catch {}
+  const host = formatEmbedUrl(item.url);
   return (
     <div className="item frame embed embed-card" data-item-id={item.id} style={box(item)}>
       {item.poster && <img className="poster" src={item.poster} alt="" draggable={false} />}
@@ -72,13 +80,30 @@ function drainMounts() {
   setTimeout(drainMounts, 300);
 }
 
+function formatEmbedUrl(raw: string): string {
+  try {
+    const u = new URL(raw);
+    const path = u.pathname.replace(/\/$/, "");
+    return path ? `${u.host}${path}` : u.host;
+  } catch {
+    return raw;
+  }
+}
+
 function EmbedView({ item, active, live }: { item: EmbedItem; active: boolean; live: boolean }) {
   // Client-only mount: a server-rendered iframe can finish loading before React
   // attaches onLoad. Prototypes run only while they're on screen and big enough to
-  // see, or being used. They unload after a few seconds otherwise, so nothing keeps
-  // burning CPU as a thumbnail; the delay avoids reloading on a quick zoom out and in.
+  // see, or being used. They unload after a short grace period otherwise, so nothing
+  // keeps burning CPU as a thumbnail while avoiding reloads on a quick zoom out/in.
   const [mounted, setMounted] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [stalled, setStalled] = useState(false);
+
+  // Reset load state if the URL changes in the inspector.
+  useEffect(() => {
+    setLoaded(false);
+    setStalled(false);
+  }, [item.url]);
 
   useEffect(() => {
     if (!(live || active) || mounted) return;
@@ -91,51 +116,62 @@ function EmbedView({ item, active, live }: { item: EmbedItem; active: boolean; l
 
   useEffect(() => {
     if (!mounted || live || active) return;
+    // Unload immediately if it never finished loading; otherwise give a short grace
+    // period so a quick zoom out/in doesn't reload the prototype.
+    const delay = loaded ? 3500 : 0;
     const t = setTimeout(() => {
       setMounted(false);
       setLoaded(false);
-    }, 6000);
+      setStalled(false);
+    }, delay);
     return () => clearTimeout(t);
-  }, [mounted, live, active]);
+  }, [mounted, live, active, loaded]);
 
   useEffect(() => {
     if (!mounted || loaded) return;
-    const t = setTimeout(() => setLoaded(true), 5000);
+    // Stop the loading sheen if a slow or X-Frame-Options-blocked site never fires onLoad,
+    // without hiding the poster/placeholder behind a blank white iframe.
+    const t = setTimeout(() => setStalled(true), 6000);
     return () => clearTimeout(t);
   }, [mounted, loaded]);
 
-  let host = item.url;
-  try {
-    host = new URL(item.url).host;
-  } catch {}
+  const urlDisplay = formatEmbedUrl(item.url);
 
   return (
     <div className={`item frame embed${active ? " is-active" : ""}`} data-item-id={item.id} style={box(item)}>
       {item.poster ? (
-        <img className="poster" src={item.poster} alt="" draggable={false} />
+        <img className="poster" src={item.poster} alt="" draggable={false} decoding="async" />
       ) : (
-        !loaded && (
-          <div className="embed-placeholder">
-            <span className="embed-card-title">{item.title}</span>
-            <span className="embed-card-host">{host}</span>
-          </div>
-        )
+        <div className="embed-placeholder">
+          <span className="embed-placeholder-dot" aria-hidden />
+          <span className="embed-placeholder-host">{urlDisplay}</span>
+          {stalled && active && (
+            <a
+              className="embed-fallback-open"
+              href={item.url}
+              target="_blank"
+              rel="noreferrer"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              Open live site ↗
+            </a>
+          )}
+        </div>
       )}
-      {mounted && !loaded && <div className="frame-loading" />}
+      {mounted && !loaded && !stalled && <div className="frame-loading" />}
       {mounted && (
         <iframe
           src={item.url}
           title={item.title}
           className={loaded ? "is-loaded" : undefined}
-          onLoad={() => setLoaded(true)}
+          onLoad={() => {
+            setLoaded(true);
+            setStalled(false);
+          }}
           allow="fullscreen; autoplay; clipboard-write; accelerometer; gyroscope"
         />
       )}
-      {!active && (
-        <div className="shield" data-item-id={item.id}>
-          <span className="hint">Click to interact</span>
-        </div>
-      )}
+      {!active && <div className="shield" data-item-id={item.id} />}
     </div>
   );
 }
@@ -143,17 +179,19 @@ function EmbedView({ item, active, live }: { item: EmbedItem; active: boolean; l
 function VideoView({
   item,
   root,
-  registerToggle,
+  registerVideo,
+  onVideoState,
 }: {
   item: VideoItem;
   root: HTMLElement | null;
-  registerToggle: CommonProps["registerToggle"];
+  registerVideo: CommonProps["registerVideo"];
+  onVideoState: CommonProps["onVideoState"];
 }) {
   const ref = useRef<HTMLVideoElement>(null);
-  const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(true);
+  const playingRef = useRef(false);
+  const mutedRef = useRef(true);
   const userPaused = useRef(false);
-  const inView = useRef(false);
 
   // Play while on screen, pause when off screen, unless the viewer paused it.
   useEffect(() => {
@@ -161,7 +199,6 @@ function VideoView({
     if (!el || !root) return;
     const io = new IntersectionObserver(
       ([entry]) => {
-        inView.current = entry.isIntersecting;
         if (entry.isIntersecting && !userPaused.current) el.play().catch(() => {});
         else el.pause();
       },
@@ -172,22 +209,27 @@ function VideoView({
   }, [root]);
 
   useEffect(() => {
-    const toggle = () => {
-      const el = ref.current;
-      if (!el) return;
-      if (el.paused) {
-        userPaused.current = false;
-        el.play().catch(() => {});
-      } else {
-        userPaused.current = true;
-        el.pause();
-      }
+    const handle: VideoControlHandle = {
+      togglePlay: () => {
+        const el = ref.current;
+        if (!el) return;
+        if (el.paused) {
+          userPaused.current = false;
+          el.play().catch(() => {});
+        } else {
+          userPaused.current = true;
+          el.pause();
+        }
+      },
+      toggleMute: () => {
+        mutedRef.current = !mutedRef.current;
+        setMuted(mutedRef.current);
+        onVideoState(item.id, { playing: playingRef.current, muted: mutedRef.current });
+      },
     };
-    registerToggle(item.id, toggle);
-    return () => registerToggle(item.id, null);
-  }, [item.id, registerToggle]);
-
-  const stop = (e: React.PointerEvent) => e.stopPropagation();
+    registerVideo(item.id, handle);
+    return () => registerVideo(item.id, null);
+  }, [item.id, onVideoState, registerVideo]);
 
   return (
     <div className="item frame video" data-item-id={item.id} style={box(item)}>
@@ -199,51 +241,15 @@ function VideoView({
         loop
         playsInline
         preload="metadata"
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
+        onPlay={() => {
+          playingRef.current = true;
+          onVideoState(item.id, { playing: true, muted: mutedRef.current });
+        }}
+        onPause={() => {
+          playingRef.current = false;
+          onVideoState(item.id, { playing: false, muted: mutedRef.current });
+        }}
       />
-      <div className="video-controls">
-        <button
-          type="button"
-          aria-label={playing ? "Pause" : "Play"}
-          onPointerDown={stop}
-          onClick={() => {
-            const el = ref.current;
-            if (!el) return;
-            if (el.paused) {
-              userPaused.current = false;
-              el.play().catch(() => {});
-            } else {
-              userPaused.current = true;
-              el.pause();
-            }
-          }}
-        >
-          {playing ? (
-            <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden>
-              <rect x="3.5" y="2.5" width="3" height="11" rx="1" fill="currentColor" />
-              <rect x="9.5" y="2.5" width="3" height="11" rx="1" fill="currentColor" />
-            </svg>
-          ) : (
-            <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden>
-              <path d="M4.5 2.8v10.4a.8.8 0 0 0 1.2.7l8.3-5.2a.8.8 0 0 0 0-1.4L5.7 2.1a.8.8 0 0 0-1.2.7Z" fill="currentColor" />
-            </svg>
-          )}
-        </button>
-        <button type="button" aria-label={muted ? "Unmute" : "Mute"} onPointerDown={stop} onClick={() => setMuted((m) => !m)}>
-          {muted ? (
-            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden>
-              <path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="currentColor" />
-              <path d="m10.5 6 3.5 4m0-4-3.5 4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-            </svg>
-          ) : (
-            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden>
-              <path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="currentColor" />
-              <path d="M10.5 5.5a3.5 3.5 0 0 1 0 5M12.5 3.5a6.5 6.5 0 0 1 0 9" stroke="currentColor" strokeWidth="1.4" fill="none" strokeLinecap="round" />
-            </svg>
-          )}
-        </button>
-      </div>
     </div>
   );
 }
@@ -251,7 +257,7 @@ function VideoView({
 function ImageView({ item }: { item: ImageItem }) {
   return (
     <div className="item frame image" data-item-id={item.id} style={box(item)}>
-      <img src={item.src} alt={item.title} draggable={false} />
+      <img src={item.src} alt={item.title} draggable={false} decoding="async" />
     </div>
   );
 }
@@ -327,7 +333,14 @@ export const ItemView = memo(function ItemView(props: CommonProps & { item: Item
         <EmbedCard item={item} />
       );
     case "video":
-      return <VideoView item={item} root={props.root} registerToggle={props.registerToggle} />;
+      return (
+        <VideoView
+          item={item}
+          root={props.root}
+          registerVideo={props.registerVideo}
+          onVideoState={props.onVideoState}
+        />
+      );
     case "image":
       return <ImageView item={item} />;
     case "text":

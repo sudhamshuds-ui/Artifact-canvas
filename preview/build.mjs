@@ -21,7 +21,7 @@ const extra = `
 @media (hover: hover) and (pointer: fine) { .mode-switch button:hover { color: var(--ink); } }
 .mode-switch button:active { transform: scale(.97); }
 .mode-switch button.is-on { background: var(--ink); color: #fff; }
-.is-editable .inspector { top: 64px; }
+.is-editable .inspector-wrap { top: 64px; }
 `;
 const html = `<!DOCTYPE html>
 <html lang="en">

@@ -52,20 +52,26 @@ export const boundsOf = (items: Rect[]): Rect | null => {
   return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
 };
 
-/** Camera that fits `r` inside a viewport, with padding in screen pixels. */
+/** Camera that fits `r` inside a viewport, with padding and chrome insets in screen pixels. */
 export const fitCamera = (
   r: Rect,
   vw: number,
   vh: number,
-  { padding = 80, maxZoom = 1, topInset = 0 }: { padding?: number; maxZoom?: number; topInset?: number } = {},
+  {
+    padding = 80,
+    maxZoom = 1,
+    topInset = 0,
+    bottomInset = 0,
+  }: { padding?: number; maxZoom?: number; topInset?: number; bottomInset?: number } = {},
 ): Camera => {
   const availW = Math.max(1, vw - padding * 2);
-  const availH = Math.max(1, vh - padding * 2 - topInset);
+  const availH = Math.max(1, vh - padding * 2 - topInset - bottomInset);
   const z = clamp(Math.min(availW / r.w, availH / r.h, maxZoom), MIN_ZOOM, MAX_ZOOM);
+  const centerY = topInset + (vh - topInset - bottomInset) / 2;
   return {
     z,
     x: vw / 2 - (r.x + r.w / 2) * z,
-    y: (vh + topInset) / 2 - (r.y + r.h / 2) * z,
+    y: centerY - (r.y + r.h / 2) * z,
   };
 };
 
@@ -79,25 +85,121 @@ export const paintOrder = (items: Item[]) => {
   return [...sections, ...items.filter((i) => i.type !== "section")];
 };
 
-// Cubic-bezier easing, used for camera moves.
-export const bezier = (x1: number, y1: number, x2: number, y2: number) => {
-  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
-  const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
-  const sx = (t: number) => ((ax * t + bx) * t + cx) * t;
-  const sy = (t: number) => ((ay * t + by) * t + cy) * t;
-  const dx = (t: number) => (3 * ax * t + 2 * bx) * t + cx;
-  return (x: number) => {
-    let t = x;
-    for (let i = 0; i < 6; i++) {
-      const d = dx(t);
-      if (Math.abs(d) < 1e-6) break;
-      t -= (sx(t) - x) / d;
-    }
-    return sy(clamp(t, 0, 1));
-  };
+export type Guide = {
+  axis: "x" | "y";
+  pos: number;
+  from: number;
+  to: number;
 };
 
-export const easeInOut = bezier(0.65, 0, 0.35, 1);
+/**
+ * Snap a moving bounding box against sibling edges and centers.
+ * Returns the snapped delta and alignment guide segments in world coords.
+ */
+export function snapMove(
+  moving: Rect,
+  dx: number,
+  dy: number,
+  others: Rect[],
+  threshold: number,
+): { dx: number; dy: number; guides: Guide[] } {
+  const m = { x: moving.x + dx, y: moving.y + dy, w: moving.w, h: moving.h };
+  const mxs = [m.x, m.x + m.w / 2, m.x + m.w];
+  const mys = [m.y, m.y + m.h / 2, m.y + m.h];
+
+  let bestX = threshold + 1;
+  let adjX = 0;
+  let guideX: Guide | null = null;
+
+  let bestY = threshold + 1;
+  let adjY = 0;
+  let guideY: Guide | null = null;
+
+  for (const o of others) {
+    const oxs = [o.x, o.x + o.w / 2, o.x + o.w];
+    const oys = [o.y, o.y + o.h / 2, o.y + o.h];
+
+    for (const mx of mxs) {
+      for (const ox of oxs) {
+        const dist = Math.abs(ox - mx);
+        if (dist < bestX && dist <= threshold) {
+          bestX = dist;
+          adjX = ox - mx;
+          guideX = {
+            axis: "x",
+            pos: ox,
+            from: Math.min(m.y, o.y),
+            to: Math.max(m.y + m.h, o.y + o.h),
+          };
+        }
+      }
+    }
+
+    for (const my of mys) {
+      for (const oy of oys) {
+        const dist = Math.abs(oy - my);
+        if (dist < bestY && dist <= threshold) {
+          bestY = dist;
+          adjY = oy - my;
+          guideY = {
+            axis: "y",
+            pos: oy,
+            from: Math.min(m.x, o.x),
+            to: Math.max(m.x + m.w, o.x + o.w),
+          };
+        }
+      }
+    }
+  }
+
+  const guides: Guide[] = [];
+  const finalX = dx + adjX;
+  const finalY = dy + adjY;
+  if (guideX) {
+    guides.push({
+      ...guideX,
+      from: Math.min(moving.y + finalY, guideX.from),
+      to: Math.max(moving.y + finalY + moving.h, guideX.to),
+    });
+  }
+  if (guideY) {
+    guides.push({
+      ...guideY,
+      from: Math.min(moving.x + finalX, guideY.from),
+      to: Math.max(moving.x + finalX + moving.w, guideY.to),
+    });
+  }
+  return { dx: finalX, dy: finalY, guides };
+}
+
+/** Snap an active resize edge (x or y) against sibling edges/centers. */
+export function snapEdge(
+  value: number,
+  axis: "x" | "y",
+  spanFrom: number,
+  spanTo: number,
+  others: Rect[],
+  threshold: number,
+): { value: number; guide: Guide | null } {
+  let best = threshold + 1;
+  let snapped = value;
+  let guide: Guide | null = null;
+  for (const o of others) {
+    const targets = axis === "x" ? [o.x, o.x + o.w / 2, o.x + o.w] : [o.y, o.y + o.h / 2, o.y + o.h];
+    for (const t of targets) {
+      const dist = Math.abs(t - value);
+      if (dist < best && dist <= threshold) {
+        best = dist;
+        snapped = t;
+        guide =
+          axis === "x"
+            ? { axis: "x", pos: t, from: Math.min(spanFrom, o.y), to: Math.max(spanTo, o.y + o.h) }
+            : { axis: "y", pos: t, from: Math.min(spanFrom, o.x), to: Math.max(spanTo, o.x + o.w) };
+      }
+    }
+  }
+  return { value: snapped, guide };
+}
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
