@@ -483,9 +483,9 @@ export default function Canvas({
     if (!el) return;
     setRoot(el);
     setSize({ w: el.clientWidth, h: el.clientHeight });
+    applyStack(el.clientWidth); // first: on phones it moves every piece
     const focus = new URLSearchParams(window.location.search).get("focus");
     const target = focus && itemsRef.current.find((i) => i.id === focus);
-    applyStack(el.clientWidth);
     fitAll(false);
     if (target) {
       returnCam.current = camRef.current;
