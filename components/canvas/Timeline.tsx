@@ -137,31 +137,23 @@ export function Timeline({
 
 export const versionDay = day;
 
+/** The first frame of a version's film. */
+export const firstFrame = (v: Version) => mediaUrl(v.video.replace(/\.\w+$/, ".webp"));
+
 /**
- * Get a history ready before it's needed: the pictures first, then the files the versions
- * run on, one at a time so nothing else has to wait.
+ * Get a history ready before it's needed: first frames right away, then the films one at a
+ * time, so nothing else has to wait.
  */
 const warmed = new Set<string>();
-export function warmPictures(versions: Version[]) {
-  for (const v of versions) {
-    if (warmed.has(v.image)) continue;
-    warmed.add(v.image);
-    const img = new Image();
-    img.src = mediaUrl(v.image);
-    img.decode().catch(() => {});
+export async function warmHistory(versions: Version[]) {
+  const fresh = versions.filter((v) => !warmed.has(v.video));
+  for (const v of fresh) {
+    warmed.add(v.video);
+    new Image().src = firstFrame(v);
   }
-}
-export async function warmBuilds(versions: Version[]) {
-  for (const { url } of versions) {
-    if (!url?.startsWith("/") || warmed.has(url)) continue;
-    warmed.add(url);
+  for (const v of fresh) {
     try {
-      const html = await (await fetch(url, { priority: "low" })).text();
-      for (const [, file] of html.matchAll(/(?:src|href)="(\/versions\/[^"]+\.(?:js|css|glb))"/g)) {
-        if (warmed.has(file)) continue;
-        warmed.add(file);
-        await (await fetch(file, { priority: "low" })).arrayBuffer();
-      }
-    } catch {} // only a head start; the version loads by itself when opened
+      await (await fetch(mediaUrl(v.video), { priority: "low" })).arrayBuffer();
+    } catch {} // only a head start; the film loads by itself when shown
   }
 }

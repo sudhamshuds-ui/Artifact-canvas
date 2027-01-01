@@ -52,9 +52,9 @@ Select an item to edit its title, tag, URL and thumbnail in the panel on the rig
 
 ## Design history
 
-A piece with `versions` in `content/canvas.json` gets a timeline beside it when it's open. Slide over it to flip through the key steps, press to stay on one and use it, and go back with Live. The up and down keys work too.
+A piece with `versions` in `content/canvas.json` gets a timeline beside it when it's open. Slide over it to flip through the key steps, press to stay on one, and go back with Live. The up and down keys work too. Past versions are films, so only the live piece can be used.
 
-Each version has a `step` (what was being designed, in a word), a `note`, a `date`, an `image` shown while sliding, and optionally a `url` to the version itself (with `press`, the name of a button to press so it doesn't open empty). Builds of old versions live in `public/versions/<piece>`, one HTML page each with shared `assets` and `models`, made with `vite build --base=/versions/<piece>/`. They run on this site's own address, so only put your own code there.
+Each version has a `step` (what was being designed, in a word or two), a `note`, a `date`, and a `video`: a short silent loop in `public/media/versions/<piece>`, with its first frame beside it under the same name as `.webp`.
 
 ## Notes
 

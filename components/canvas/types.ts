@@ -17,12 +17,8 @@ export type Version = {
   note?: string;
   /** YYYY-MM-DD */
   date?: string;
-  /** Shown while sliding. */
-  image: string;
-  /** The version itself, shown once you press on the step. */
-  url?: string;
-  /** A button in it to press first, so it doesn't open on an empty screen. */
-  press?: string;
+  /** A short silent loop of it at work. Its first frame sits beside it, as .webp. */
+  video: string;
 };
 
 /** A live website or prototype, shown in an iframe. */

@@ -196,8 +196,6 @@ export function FocusBar({
   item,
   status,
   version,
-  versionReady,
-  versionWaiting,
   onNow,
   onPrev,
   onNext,
@@ -208,10 +206,6 @@ export function FocusBar({
   status: "loading" | "live" | "private" | "picture" | null;
   /** Set while looking at a past version. */
   version?: Version;
-  /** That version is running, not just its picture. */
-  versionReady: boolean;
-  /** Pressed, and still on its way. */
-  versionWaiting: boolean;
   onNow: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -240,11 +234,7 @@ export function FocusBar({
         <strong>{item.title}</strong>
         {version ? (
           <>
-            {versionWaiting ? (
-              <span className="is-loading">Starting</span>
-            ) : (
-              <span className={versionReady ? "is-running" : undefined}>{versionDay(version.date) ?? version.step}</span>
-            )}
+            {version.date && <span>{versionDay(version.date)}</span>}
             <button type="button" className="to-now" onClick={onNow}>
               Back to live
             </button>
