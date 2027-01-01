@@ -9,6 +9,20 @@ export type Base = {
 /** A labelled area that groups the items placed inside it. */
 export type SectionItem = Base & { type: "section"; title: string };
 
+/** An earlier version worth showing: one key design step. */
+export type Version = {
+  /** What was being designed, in a word: Material, Motion, Light. */
+  step: string;
+  /** What changed, in a few words. */
+  note?: string;
+  /** YYYY-MM-DD */
+  date?: string;
+  /** Shown while sliding. */
+  image: string;
+  /** The version itself, loaded once you stop on it. */
+  url?: string;
+};
+
 /** A live website or prototype, shown in an iframe. */
 export type EmbedItem = Base & {
   type: "embed";
@@ -23,6 +37,8 @@ export type EmbedItem = Base & {
   still?: boolean;
   /** Keep the cover on until it's opened, for prototypes that start on an empty screen. */
   cover?: boolean;
+  /** Key design steps, newest first. The live page is the "Now" above them. */
+  versions?: Version[];
 };
 
 export type VideoItem = Base & {

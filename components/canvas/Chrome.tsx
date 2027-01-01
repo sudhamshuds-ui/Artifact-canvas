@@ -6,7 +6,8 @@ import { Tooltip } from "@base-ui/react/tooltip";
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { mediaUrl } from "./media";
-import type { EmbedItem, ImageItem, Item, TextSize, Tool, VideoItem } from "./types";
+import type { EmbedItem, ImageItem, Item, TextSize, Tool, Version, VideoItem } from "./types";
+import { versionDay } from "./Timeline";
 
 const Icon = {
   select: (
@@ -194,6 +195,8 @@ export function Toolbar({
 export function FocusBar({
   item,
   status,
+  version,
+  onNow,
   onPrev,
   onNext,
   onFullscreen,
@@ -201,6 +204,9 @@ export function FocusBar({
 }: {
   item: EmbedItem | VideoItem | ImageItem;
   status: "loading" | "live" | "private" | "picture" | null;
+  /** Set while looking at a past version. */
+  version?: Version;
+  onNow: () => void;
   onPrev: () => void;
   onNext: () => void;
   /** Missing where the browser can't do it (iPhone). */
@@ -226,7 +232,14 @@ export function FocusBar({
       </Tip>
       <div className="focus-title" aria-live="polite">
         <strong>{item.title}</strong>
-        {status === "private" ? (
+        {version ? (
+          <>
+            {version.date && <span>{versionDay(version.date)}</span>}
+            <button type="button" className="to-now" onClick={onNow}>
+              Back to now
+            </button>
+          </>
+        ) : status === "private" ? (
           <span>Private, picture only</span>
         ) : status === "picture" ? (
           <span>Picture only in this preview</span>

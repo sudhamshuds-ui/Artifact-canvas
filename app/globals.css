@@ -117,6 +117,10 @@ button {
 .is-open .item:not(.is-active) {
   opacity: 0.16;
 }
+/* The step names need a clear table beside the piece. */
+.has-history .item:not(.is-active) {
+  opacity: 0;
+}
 .item.text,
 .item.section {
   transition: opacity 260ms var(--ease-out);
@@ -1286,6 +1290,127 @@ button {
 }
 .field-label-row .is-long {
   color: #c92a2a;
+}
+
+/* ---------- past versions ---------- */
+
+.past {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  visibility: hidden;
+}
+.past.is-on {
+  visibility: visible;
+}
+.past img {
+  visibility: hidden;
+}
+.past.is-on img.is-on {
+  visibility: visible;
+}
+
+/* A point on the open frame's right edge, halfway down; the rail hangs off it. */
+.aside {
+  width: 0;
+  height: 0;
+}
+.timeline {
+  position: absolute;
+  left: 12px;
+  top: 0;
+  translate: 0 -50%;
+  width: 76px;
+  padding: 0;
+  pointer-events: auto;
+  cursor: ns-resize;
+  touch-action: none;
+  outline: none;
+  transition: opacity 240ms var(--ease-out) 260ms; /* after the piece has landed */
+  @starting-style {
+    opacity: 0;
+  }
+}
+/* Generous ends, so the first and last step are easy to reach. */
+.timeline::before {
+  content: "";
+  position: absolute;
+  inset: -24px 0;
+}
+.tick {
+  position: absolute;
+  left: 12px;
+  width: 8px;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 1px;
+  background: #a6a6a6;
+  transform-origin: 0 50%;
+  transition: transform 90ms linear, background-color 120ms ease;
+}
+.timeline:not(.is-over) .tick {
+  transition-duration: 260ms, 120ms;
+  transition-timing-function: var(--ease-out), ease;
+}
+.tick[data-key] {
+  width: 20px;
+  background: var(--ink);
+}
+.tick.is-here {
+  background: var(--accent);
+}
+.timeline-step {
+  position: absolute;
+  left: 64px;
+  translate: 0 -10px;
+  width: 168px;
+  font-size: 14px;
+  line-height: 20px;
+  color: #666;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms var(--ease-out);
+}
+.timeline-step span {
+  display: block;
+  white-space: nowrap;
+}
+.timeline-step small {
+  display: none;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink-2);
+  text-wrap: balance;
+}
+.timeline-step.is-here {
+  color: var(--ink);
+  font-weight: 500;
+}
+.timeline-step.is-here small {
+  display: block;
+  font-weight: 400;
+}
+/* Just ticks at rest. Names appear on the rail, and the current one stays while you're in the past. */
+.timeline:is(.is-over, :focus-visible) .timeline-step,
+.timeline.is-past .timeline-step.is-here {
+  opacity: 1;
+}
+.timeline:focus-visible .tick.is-here {
+  box-shadow: 0 0 0 3px rgba(13, 153, 255, 0.3);
+}
+.to-now {
+  margin: -4px -6px -4px 0;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--fill);
+  font: inherit;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .to-now:hover {
+    background: var(--fill-2);
+  }
 }
 
 /* ---------- editor extras ---------- */

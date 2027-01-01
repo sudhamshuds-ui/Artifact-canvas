@@ -26,6 +26,7 @@ import {
 } from "./geometry";
 import { mediaUrl } from "./media";
 import { ItemView } from "./ItemViews";
+import { Timeline } from "./Timeline";
 import { Overlay, syncOverlay } from "./Overlay";
 import { isMedia, type Camera, type CanvasDoc, type Handle, type Item, type LabelItem, type Rect, type TextItem, type Tool } from "./types";
 
@@ -61,6 +62,8 @@ const SLOW_FRAME = 30;
 /** Space kept around an open frame, and below it for its controls. */
 const OPEN_PADDING = 28;
 const OPEN_BOTTOM = 64;
+/** Width kept clear beside an open frame that has a timeline. */
+const TIMELINE_ROOM = 250;
 /** At or below this width an open prototype takes the screen's shape instead of its own. */
 const PHONE = 640;
 
@@ -74,7 +77,13 @@ function openRect(it: Item, vw: number, vh: number): Rect {
   const h = Math.round((it.w * (vh - 16 - OPEN_BOTTOM - 12)) / (vw - 16));
   return { x: it.x, y: Math.round(it.y + it.h / 2 - h / 2), w: it.w, h };
 }
-const openCamera = (it: Item, vw: number, vh: number) =>
+const openCamera = (it: Item, vw: number, vh: number) => {
+  // A piece with a history needs room beside it for the timeline.
+  const room = vw > PHONE && it.type === "embed" && it.versions?.length ? TIMELINE_ROOM : 0;
+  const centred = openFit(it, vw, vh);
+  return room && (vw - it.w * centred.z) / 2 < room ? openFit(it, vw - room + OPEN_PADDING, vh) : centred;
+};
+const openFit = (it: Item, vw: number, vh: number) =>
   fitCamera(openRect(it, vw, vh), vw, vh, { padding: vw > PHONE ? OPEN_PADDING : 8, maxZoom: 2, bottomInset: OPEN_BOTTOM });
 /** Per-millisecond decay for pan momentum, the same feel as native scrolling. */
 const DECELERATION = 0.998;
@@ -442,6 +451,16 @@ export default function Canvas({
     },
     [open],
   );
+
+  // ---- past versions ---------------------------------------------------------
+  /** The step you're staying on, and the one you're sliding over. 0 is now. */
+  const [kept, setKept] = useState(0);
+  const [preview, setPreview] = useState<number | null>(null);
+  const pastStep = preview ?? kept;
+  useEffect(() => {
+    setKept(0);
+    setPreview(null);
+  }, [activeId]);
 
   const fullscreen = useCallback(() => {
     const el = activeRef.current && worldRef.current?.querySelector(`.frame[data-item-id="${activeRef.current}"]`);
@@ -1168,6 +1187,7 @@ export default function Canvas({
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      if ((e.target as HTMLElement).closest?.(".timeline")) return;
       cancelFly();
       leave();
       setHovered(null); // the canvas moved under the pointer
@@ -1221,6 +1241,13 @@ export default function Canvas({
         if (e.key === "ArrowLeft") return step(-1);
         if (e.key === "ArrowRight") return step(1);
         if (e.key.toLowerCase() === "f") return fullscreen();
+        const it = itemsRef.current.find((i) => i.id === activeId);
+        const steps = it?.type === "embed" ? (it.versions?.length ?? 0) : 0;
+        if (steps && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+          e.preventDefault();
+          setKept((k) => clamp(k + (e.key === "ArrowDown" ? 1 : -1), 0, steps));
+          return;
+        }
       }
       if ((e.key === "Enter" || e.key === " ") && e.target instanceof HTMLElement && e.target.matches("[data-open]")) {
         const it = itemsRef.current.find((i) => i.id === (e.target as HTMLElement).dataset.itemId);
@@ -1485,7 +1512,7 @@ export default function Canvas({
 
   return (
     <TipProvider>
-    <div className={clsx("canvas", canEdit ? "is-editable" : "is-view", ready && "is-ready", activeId && "is-open")}>
+    <div className={clsx("canvas", canEdit ? "is-editable" : "is-view", ready && "is-ready", activeId && "is-open", active?.type === "embed" && active.versions?.length && size.w > PHONE && "has-history")}>
       <CanvasMenu enabled={canEdit && !active && !editingText} entries={menu}>
       <div
         ref={viewportRef}
@@ -1516,6 +1543,8 @@ export default function Canvas({
               weak={weak}
               openZoom={size.w ? openCamera(it, size.w, size.h).z : 1}
               onReady={onReady}
+              past={activeId === it.id ? pastStep : 0}
+              pastKept={activeId === it.id && preview === null}
               editingText={editingText === it.id}
               onTextCommit={onTextCommit}
               onMeasure={onMeasure}
@@ -1536,6 +1565,20 @@ export default function Canvas({
           marquee={marquee}
           draft={draft}
           guides={guides}
+          aside={
+            active?.type === "embed" && active.versions?.length && size.w > PHONE ? (
+              <Timeline
+                title={active.title}
+                versions={active.versions}
+                step={pastStep}
+                onPreview={setPreview}
+                onKeep={(s) => {
+                  setKept(s);
+                  setPreview(null);
+                }}
+              />
+            ) : null
+          }
           editingText={editingText}
           onTextCommit={onTextCommit}
         />
@@ -1588,6 +1631,8 @@ export default function Canvas({
       {active && isMedia(active) && (
         <FocusBar
           item={active}
+          version={pastStep > 0 && active.type === "embed" ? active.versions?.[pastStep - 1] : undefined}
+          onNow={() => setKept(0)}
           status={
             active.type !== "embed" ? null : active.still ? "private" : !allowEmbeds ? "picture" : readyIds.has(active.id) ? "live" : "loading"
           }

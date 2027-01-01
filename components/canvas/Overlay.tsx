@@ -22,6 +22,8 @@ type Props = {
   marquee: Rect | null;
   draft: Rect | null;
   guides: Guide[];
+  /** Shown beside the open frame. */
+  aside?: React.ReactNode;
   editingText: string | null;
   onTextCommit: (id: string, text: string) => void;
 };
@@ -34,7 +36,7 @@ type Props = {
  * each frame, so panning and zooming never re-render React.
  */
 export const Overlay = memo(
-  forwardRef<HTMLDivElement, Props>(function Overlay({ items, selected, hovered, activeId, editable, marquee, draft, guides, editingText, onTextCommit }, ref) {
+  forwardRef<HTMLDivElement, Props>(function Overlay({ items, selected, hovered, activeId, editable, marquee, draft, guides, aside, editingText, onTextCommit }, ref) {
     const byId = new Map(items.map((i) => [i.id, i]));
     const sel = selected.map((id) => byId.get(id)).filter((i): i is Item => !!i && i.type !== "label");
     const hovItem = hovered && hovered !== activeId ? byId.get(hovered) : undefined;
@@ -43,6 +45,12 @@ export const Overlay = memo(
 
     return (
       <div className="overlay" ref={ref}>
+        {aside && activeId && byId.get(activeId) && (
+          <div key={activeId} className="aside" data-wr={wr(byId.get(activeId)!)} data-k="aside">
+            {aside}
+          </div>
+        )}
+
         {items.map((it) =>
           it.type === "section" ? (
             <div
@@ -226,6 +234,8 @@ export function syncOverlay(root: HTMLElement | null, cam: Camera) {
       s.visibility = show ? "" : "hidden";
       // Bottom-left corner of the frame, kept on screen when the frame runs past it.
       if (show) s.transform = `translate3d(${Math.max(x, 0)}px, ${Math.min(y + h, root.clientHeight)}px, 0)`;
+    } else if (k === "aside") {
+      s.transform = `translate3d(${Math.round(x + w)}px, ${Math.round(y + h / 2)}px, 0)`;
     } else if (k === "size") {
       s.visibility = w >= 40 ? "" : "hidden";
       s.transform = `translate3d(${x + w / 2}px, ${y + h}px, 0)`;

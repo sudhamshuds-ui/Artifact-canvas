@@ -50,6 +50,12 @@ Select an item to edit its title, tag, URL and thumbnail in the panel on the rig
 - On a phone the pieces restack into a column you scroll; the canvas layout stays as it is
 - Link to one item with `?focus=<item id>`, for example `/?focus=checkpoint`
 
+## Design history
+
+A piece with `versions` in `content/canvas.json` gets a timeline beside it when it's open. Slide over it to flip through the key steps, press to stay on one and use it, and go back with Now. The up and down keys work too.
+
+Each version has a `step` (what was being designed, in a word), a `note`, a `date`, an `image` shown while sliding, and optionally a `url` to the version itself. Builds of old versions live in `public/versions/<piece>/<number>`, made with `vite build --base=/versions/<piece>/<number>/`.
+
 ## Notes
 
 - On desktop every prototype runs live (up to the 8 nearest the middle of the screen). A cover picture hides the moment before it has drawn itself. On phones, with data saver on, or if the canvas notices it is stuttering, only the open one runs.

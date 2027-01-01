@@ -18,6 +18,8 @@ type CommonProps = {
   weak: boolean;
   openZoom: number;
   onReady: (id: string, ready: boolean) => void;
+  past: number;
+  pastKept: boolean;
 };
 
 const box = (it: Item): React.CSSProperties => ({
@@ -62,9 +64,13 @@ type EmbedProps = {
   /** Camera zoom when this frame is open. The page is laid out at that size, so it opens at a true 100%. */
   openZoom: number;
   onReady: CommonProps["onReady"];
+  /** Which past version to show, counting back from 1. 0 is the live page. */
+  past: number;
+  /** The viewer stopped on that version, so load it for real. */
+  pastKept: boolean;
 };
 
-function EmbedView({ item, active, live, weak, allowEmbeds, openZoom, onReady }: EmbedProps) {
+function EmbedView({ item, active, live, weak, allowEmbeds, openZoom, onReady, past, pastKept }: EmbedProps) {
   const [mounted, setMounted] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -146,12 +152,61 @@ function EmbedView({ item, active, live, weak, allowEmbeds, openZoom, onReady }:
           allow="fullscreen; autoplay; clipboard-write; accelerometer; gyroscope; camera"
         />
       )}
+      {active && item.versions && <PastVersions item={item} past={past} kept={pastKept} page={page} allowEmbeds={allowEmbeds} />}
       {!(active && loaded) && <Shield item={item} />}
       {active && !loaded && allowEmbeds && !item.still && (
         <div className="starting" style={{ transform: `translate(-50%, -50%) scale(${1 / openZoom})` }}>
           <span className="spinner" />
           Starting {item.title}
         </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Past versions, over the live page. Pictures while sliding, all loaded and switched without a
+ * fade so it flips like a book; then the real version on top once you've stopped on it.
+ */
+function PastVersions({
+  item,
+  past,
+  kept,
+  page,
+  allowEmbeds,
+}: {
+  item: EmbedItem;
+  past: number;
+  kept: boolean;
+  page: { w: number; h: number };
+  allowEmbeds: boolean;
+}) {
+  const versions = item.versions ?? [];
+  const url = kept && past > 0 && allowEmbeds ? versions[past - 1]?.url : undefined;
+  const [shown, setShown] = useState<string | null>(null);
+  const [booted, setBooted] = useState<string | null>(null);
+  useEffect(() => {
+    setShown(null);
+    if (!url) return setBooted(null);
+    const t = setTimeout(() => setBooted(url), 250);
+    return () => clearTimeout(t);
+  }, [url]);
+  return (
+    <div className={`past${past > 0 ? " is-on" : ""}`}>
+      {versions.map((v, i) => (
+        <img key={v.image} src={mediaUrl(v.image)} alt="" draggable={false} className={i === past - 1 ? "is-on" : undefined} />
+      ))}
+      {booted && booted === url && (
+        <iframe
+          key={booted}
+          src={booted}
+          title={`${item.title}, ${versions[past - 1]?.step}`}
+          className={shown === booted ? "is-loaded" : undefined}
+          // These are served from this site, so keep them out of its storage.
+          sandbox="allow-scripts"
+          style={{ width: page.w, height: page.h, transform: `scale(${item.w / page.w}, ${item.h / page.h})` }}
+          onLoad={() => setTimeout(() => setShown(booted), DRAW_TIME)}
+        />
       )}
     </div>
   );
@@ -361,6 +416,8 @@ export const ItemView = memo(function ItemView(props: CommonProps & { item: Item
           allowEmbeds={props.allowEmbeds}
           openZoom={props.openZoom}
           onReady={props.onReady}
+          past={props.past}
+          pastKept={props.pastKept}
         />
       );
     case "video":
