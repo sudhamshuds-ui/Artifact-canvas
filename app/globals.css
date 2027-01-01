@@ -92,8 +92,8 @@ button {
 
 /* ---------- frames ---------- */
 
+/* No backing colour: between two screen pixels it would show as a hairline around the work. */
 .frame {
-  background: var(--surface);
   overflow: hidden;
   isolation: isolate;
   transition: opacity 260ms var(--ease-out);
@@ -143,7 +143,6 @@ button {
 .embed iframe {
   inset: 0 auto auto 0;
   transform-origin: 0 0;
-  background: var(--surface);
   opacity: 0;
   transition: opacity 350ms var(--ease-out);
 }
@@ -202,6 +201,7 @@ button {
 }
 
 .embed-placeholder {
+  background: var(--surface);
   position: absolute;
   inset: 0;
   display: grid;

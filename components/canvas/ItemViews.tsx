@@ -14,7 +14,7 @@ type CommonProps = {
   registerToggle: (id: string, fn: (() => void) | null) => void;
   root: HTMLElement | null;
   allowEmbeds: boolean;
-  warm: boolean;
+  weak: boolean;
   openZoom: number;
   onReady: (id: string, ready: boolean) => void;
 };
@@ -29,10 +29,7 @@ function SectionView({ item }: { item: SectionItem }) {
   return <div className="item section" data-item-id={item.id} style={box(item)} />;
 }
 
-/**
- * Start iframes one at a time, so several prototypes coming into view at once
- * don't all parse and boot in the same frame.
- */
+/** Start prototypes one after another, so their first loads don't compete. */
 const mountQueue: (() => void)[] = [];
 let mountBusy = false;
 function queueMount(fn: () => void) {
@@ -41,70 +38,74 @@ function queueMount(fn: () => void) {
 }
 function drainMounts() {
   const next = mountQueue.shift();
-  if (!next) {
-    mountBusy = false;
-    return;
-  }
-  mountBusy = true;
+  mountBusy = !!next;
+  if (!next) return;
   next();
-  setTimeout(drainMounts, 300);
+  setTimeout(drainMounts, 200);
 }
 
-/** A prototype that wakes because you zoomed into it waits for the camera to settle first. */
-const WAKE_DELAY = 420;
-/** Once its page has arrived, how long a prototype gets to draw before it takes over. */
-const PAINT_DELAY = 250;
-const SLOW_PAINT_DELAY = 1200;
-/** How long a prototype stays loaded after you leave, so coming back is instant. */
+/** After a page has loaded, how long it gets to draw before the cover comes off. */
+const DRAW_TIME = 600;
+/** When someone is waiting on an open prototype, the longest the cover stays after its page arrives. */
+const MAX_WAIT = 2500;
+/** How long a prototype stays loaded once it's no longer one of the nearest. */
 const KEEP_LOADED = 45000;
 
 type EmbedProps = {
   item: EmbedItem;
   active: boolean;
   live: boolean;
-  /** The pointer is on it: start loading now, so it's ready by the time it's opened. */
-  warm: boolean;
+  /** This machine struggles: let go as soon as the cover is back. */
+  weak: boolean;
   allowEmbeds: boolean;
   /** Camera zoom when this frame is open. The page is laid out at that size, so it opens at a true 100%. */
   openZoom: number;
   onReady: CommonProps["onReady"];
 };
 
-function EmbedView({ item, active, live, warm, allowEmbeds, openZoom, onReady }: EmbedProps) {
+function EmbedView({ item, active, live, weak, allowEmbeds, openZoom, onReady }: EmbedProps) {
   const [mounted, setMounted] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const wanted = allowEmbeds && !item.still && (live || active || warm);
+  const wanted = allowEmbeds && !item.still && (live || active);
 
   useEffect(() => {
     if (!wanted || mounted) return;
-    if (active || warm) return setMounted(true);
+    if (active) return setMounted(true);
     let cancelled = false;
-    const t = setTimeout(() => queueMount(() => !cancelled && setMounted(true)), WAKE_DELAY);
+    queueMount(() => !cancelled && setMounted(true));
     return () => {
       cancelled = true;
-      clearTimeout(t);
     };
-  }, [wanted, mounted, active, warm]);
+  }, [wanted, mounted, active]);
 
-  // Hand over as soon as the page has arrived, not when its last image has: `load` can come
-  // many seconds later. Another site's document reads as null from here once it's in place.
+  // Someone is waiting: `load` can trail the page by seconds, so cap the wait from the moment
+  // the page arrives. Another site's document reads as null from here once it's in place.
   useEffect(() => {
-    if (!mounted || loaded) return;
+    if (!mounted || loaded || !active) return;
     let t: ReturnType<typeof setTimeout>;
     const check = () => {
-      const el = frameRef.current;
       let arrived = false;
       try {
-        arrived = !!el && el.contentDocument === null;
+        arrived = frameRef.current?.contentDocument === null;
       } catch {
         arrived = true;
       }
-      t = arrived ? setTimeout(() => setLoaded(true), SLOW_PAINT_DELAY) : setTimeout(check, 80);
+      t = arrived ? setTimeout(() => setLoaded(true), MAX_WAIT) : setTimeout(check, 80);
     };
     check();
     return () => clearTimeout(t);
-  }, [mounted, loaded, item.url]);
+  }, [mounted, loaded, active, item.url]);
+
+  // The page's own size. While a frame is being resized it just stretches, and the page
+  // re-lays out once at the end.
+  const want = { w: Math.round(item.w * openZoom), h: Math.round(item.h * openZoom) };
+  const [page, setPage] = useState(want);
+  useEffect(() => {
+    if (!mounted) return setPage({ w: want.w, h: want.h });
+    const t = setTimeout(() => setPage({ w: want.w, h: want.h }), 160);
+    return () => clearTimeout(t);
+  }, [mounted, want.w, want.h]);
 
   useEffect(() => setLoaded(false), [item.url]);
 
@@ -114,9 +115,9 @@ function EmbedView({ item, active, live, warm, allowEmbeds, openZoom, onReady }:
     const t = setTimeout(() => {
       setMounted(false);
       setLoaded(false);
-    }, KEEP_LOADED);
+    }, weak ? 400 : KEEP_LOADED);
     return () => clearTimeout(t);
-  }, [mounted, wanted]);
+  }, [mounted, wanted, weak]);
 
   useEffect(() => {
     onReady(item.id, mounted && loaded);
@@ -137,9 +138,10 @@ function EmbedView({ item, active, live, warm, allowEmbeds, openZoom, onReady }:
           ref={frameRef}
           src={item.url}
           title={item.title}
-          className={loaded ? "is-loaded" : undefined}
-          style={{ width: item.w * openZoom, height: item.h * openZoom, transform: `scale(${1 / openZoom})` }}
-          onLoad={() => setTimeout(() => setLoaded(true), PAINT_DELAY)}
+          className={loaded && (active || (!item.cover && !(weak && !live))) ? "is-loaded" : undefined}
+          tabIndex={active ? 0 : -1}
+          style={{ width: page.w, height: page.h, transform: `scale(${item.w / page.w}, ${item.h / page.h})` }}
+          onLoad={() => setTimeout(() => setLoaded(true), DRAW_TIME)}
           allow="fullscreen; autoplay; clipboard-write; accelerometer; gyroscope; camera"
         />
       )}
@@ -354,7 +356,7 @@ export const ItemView = memo(function ItemView(props: CommonProps & { item: Item
           item={item}
           active={props.active}
           live={props.live}
-          warm={props.warm}
+          weak={props.weak}
           allowEmbeds={props.allowEmbeds}
           openZoom={props.openZoom}
           onReady={props.onReady}

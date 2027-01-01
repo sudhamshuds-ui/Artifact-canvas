@@ -426,7 +426,7 @@ export function Inspector({
       {(item.type === "embed" || item.type === "video") && (
         <div className="field">
           <div className="field-label-row">
-            <span>Thumbnail</span>
+            <span>Cover</span>
             {item.type === "embed" && onCapturePoster && (
               <button
                 type="button"
@@ -452,20 +452,26 @@ export function Inspector({
         </div>
       )}
 
-      {item.type === "embed" && (
-        <label className="field field-row">
-          <span>Thumbnail only (private)</span>
-          <input
-            type="checkbox"
-            checked={!!item.still}
-            onChange={(e) => {
-              onBeginEdit();
-              onChange({ still: e.target.checked || undefined } as Partial<Item>);
-              onEndEdit();
-            }}
-          />
-        </label>
-      )}
+      {item.type === "embed" &&
+        (
+          [
+            ["still", "Picture only (private)"],
+            ["cover", "Picture until opened"],
+          ] as const
+        ).map(([key, label]) => (
+          <label key={key} className="field field-row">
+            <span>{label}</span>
+            <input
+              type="checkbox"
+              checked={!!item[key]}
+              onChange={(e) => {
+                onBeginEdit();
+                onChange({ [key]: e.target.checked || undefined } as Partial<Item>);
+                onEndEdit();
+              }}
+            />
+          </label>
+        ))}
 
       {item.type === "text" && (
         <>

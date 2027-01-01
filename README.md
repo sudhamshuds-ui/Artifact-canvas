@@ -30,7 +30,7 @@ Open http://localhost:3000. In dev the canvas is **editable** and every change s
 | Fit all / selection / 100% | Shift 1 / Shift 2 / Shift 0 |
 | Undo, redo, duplicate, delete | Cmd Z, Cmd Shift Z, Cmd D, Backspace |
 
-Select an item to edit its title, tag, URL and thumbnail in the panel on the right. Tick "Thumbnail only" for prototypes visitors can't open, such as anything behind a sign-in.
+Select an item to edit its title, tag, URL and thumbnail in the panel on the right. Tick "Picture only" for prototypes visitors can't open, such as anything behind a sign-in, and "Picture until opened" for ones that start on an empty screen.
 
 ## Viewing
 
@@ -39,14 +39,13 @@ Select an item to edit its title, tag, URL and thumbnail in the panel on the rig
 - Click it to open it: it flies in, the live prototype takes over from the thumbnail at a true 100%, and the rest fades back. On a phone it takes the shape of the screen
 - Left and right arrows step between frames, `F` is full screen, Esc or a click outside goes back to where you were
 - Click the title (or Cmd K) to jump to any piece; `[` and `]` step through them
-- Zoom right into a prototype and it wakes up on its own
 - Labels, if you add any, appear once you zoom in
 - On a phone the pieces restack into a column you scroll; the canvas layout stays as it is
 - Link to one item with `?focus=<item id>`, for example `/?focus=checkpoint`
 
 ## Notes
 
-- Prototypes start loading when you point at them, and stay loaded for 45 seconds after you leave. Everything else is a thumbnail.
+- On desktop every prototype runs live (up to the 8 nearest the middle of the screen). A cover picture hides the moment before it has drawn itself. On phones, with data saver on, or if the canvas notices it is stuttering, only the open one runs.
 - Prototypes load in iframes. If one shows blank, its site may block embedding: allow it with a `Content-Security-Policy: frame-ancestors` header that includes this site's domain.
 - Keep videos small (H.264 MP4 or WebM, around 1080p, a few MB). For large files, host them elsewhere (e.g. Vercel Blob) and paste the URL.
 - `.claude/skills/` contains Emil Kowalski's design engineering skills (MIT), used to guide the motion and interaction polish.

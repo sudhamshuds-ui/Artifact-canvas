@@ -15,10 +15,12 @@ export type EmbedItem = Base & {
   title: string;
   url: string;
   tag?: string;
-  /** Thumbnail shown until the live page takes over. */
+  /** Cover shown for the moment before the live page has drawn itself. */
   poster?: string;
   /** Show only the thumbnail, for prototypes visitors can't open (behind a sign-in, say). */
   still?: boolean;
+  /** Keep the cover on until it's opened, for prototypes that start on an empty screen. */
+  cover?: boolean;
 };
 
 export type VideoItem = Base & {

@@ -50,8 +50,10 @@ const CLICK_SLOP = 4;
 const MIN_SIZE = 40;
 const SNAP_PX = 6;
 const DEFAULT_FRAME = { w: 1280, h: 800 };
-/** Zoom in until a prototype fills this much of the screen and it wakes up on its own. */
-const WAKE_FRACTION = 0.6;
+/** How many prototypes run at once: the ones nearest the middle of the screen. */
+const MAX_LIVE = 8;
+/** A camera move whose typical frame takes longer than this (ms) counts as stuttering. */
+const SLOW_FRAME = 30;
 /** Space kept around an open frame, and below it for its controls. */
 const OPEN_PADDING = 28;
 const OPEN_BOTTOM = 64;
@@ -237,14 +239,6 @@ export default function Canvas({
     });
   }, []);
 
-  // Resting the pointer on a piece for a moment starts loading it. One at a time.
-  const [warmId, setWarmId] = useState<string | null>(null);
-  useEffect(() => {
-    if (!hovered || activeId || dragging) return;
-    const t = setTimeout(() => setWarmId(hovered), 120);
-    return () => clearTimeout(t);
-  }, [hovered, activeId, dragging]);
-
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
 
@@ -288,6 +282,18 @@ export default function Canvas({
     glideRaf.current = null;
   };
 
+  // Some machines can't carry several live prototypes. Two stuttering camera moves in a row,
+  // once everything has finished starting up, and only the open one runs from then on.
+  const [weak, setWeak] = useState(false);
+  const strikes = useRef(0);
+  const allStarted = useRef(false);
+  const judgeMove = (frames: number[]) => {
+    if (!allStarted.current || frames.length < 2) return;
+    const gaps = frames.slice(1).map((t, i) => t - frames[i]).sort((a, b) => a - b);
+    strikes.current = gaps[gaps.length >> 1] > SLOW_FRAME ? strikes.current + 1 : 0;
+    if (strikes.current >= 2) setWeak(true);
+  };
+
   const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   /**
@@ -308,11 +314,14 @@ export default function Canvas({
       const lz0 = Math.log(from.z), lz1 = Math.log(target.z);
       const inv0 = 1 / from.z, inv1 = 1 / target.z;
       const sameZoom = Math.abs(lz1 - lz0) < 1e-4;
+      const frames: number[] = [];
       flyAnim.current = animate(0, 1, {
         type: "spring",
         bounce: 0,
         duration: 0.42,
+        onComplete: () => judgeMove(frames),
         onUpdate: (p) => {
+          frames.push(performance.now());
           const z = Math.exp(lz0 + (lz1 - lz0) * p);
           const u = sameZoom ? p : (1 / z - inv0) / (inv1 - inv0);
           const cx = c0.x + (c1.x - c0.x) * u;
@@ -1279,13 +1288,15 @@ export default function Canvas({
   // ---- render --------------------------------------------------------------
   const ordered = useMemo(() => paintOrder(items), [items]);
   const active = activeId ? items.find((i) => i.id === activeId) : undefined;
-  // The prototype you've zoomed right into, by the settled camera. At most one.
-  const awakeId = useMemo(() => {
-    if (activeId || size.w <= PHONE) return null;
+  // Everything nearby runs live. Phones can't carry several at once, so there only the open one does.
+  const liveIds = useMemo(() => {
+    if (weak || size.w <= PHONE || savesData()) return new Set<string>();
     const c = toWorld(cam, size.w / 2, size.h / 2);
-    const it = frameAt(items, c);
-    return it?.type === "embed" && it.w * cam.z >= size.w * WAKE_FRACTION ? it.id : null;
-  }, [activeId, items, cam, size]);
+    const away = (i: Item) => Math.hypot(i.x + i.w / 2 - c.x, i.y + i.h / 2 - c.y);
+    const near = items.filter((i) => i.type === "embed" && !i.still).sort((a, b) => away(a) - away(b));
+    return new Set(near.slice(0, MAX_LIVE).map((i) => i.id));
+  }, [items, cam, size, weak]);
+  allStarted.current = [...liveIds].every((id) => readyIds.has(id));
 
   // The title sits straight on the canvas, so it steps aside when something is under it.
   const titleCovered = useMemo(() => {
@@ -1334,8 +1345,8 @@ export default function Canvas({
               item={it === active && size.w <= PHONE ? reshape(it, size.w, size.h) : it}
               editable={canEdit}
               active={activeId === it.id}
-              live={awakeId === it.id}
-              warm={!canEdit && warmId === it.id}
+              live={liveIds.has(it.id)}
+              weak={weak}
               openZoom={size.w ? openCamera(it, size.w, size.h).z : 1}
               onReady={onReady}
               editingText={editingText === it.id}
@@ -1466,6 +1477,10 @@ export default function Canvas({
     </TipProvider>
   );
 }
+
+/** The visitor's browser asks for less data. */
+const savesData = () =>
+  typeof navigator !== "undefined" && !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
 
 const leftToRight = (a: Rect, b: Rect) => a.x + a.w / 2 - (b.x + b.w / 2);
 
