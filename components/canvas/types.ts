@@ -15,6 +15,8 @@ export type EmbedItem = Base & {
   title: string;
   url: string;
   tag?: string;
+  /** One short line, shown on hover. Leave it out when the name says enough. */
+  description?: string;
   /** Cover shown for the moment before the live page has drawn itself. */
   poster?: string;
   /** Show only the thumbnail, for prototypes visitors can't open (behind a sign-in, say). */
@@ -28,6 +30,8 @@ export type VideoItem = Base & {
   title: string;
   src: string;
   tag?: string;
+  /** One short line, shown on hover. Leave it out when the name says enough. */
+  description?: string;
   poster?: string;
 };
 
@@ -36,6 +40,8 @@ export type ImageItem = Base & {
   title: string;
   src: string;
   tag?: string;
+  /** One short line, shown on hover. Leave it out when the name says enough. */
+  description?: string;
 };
 
 export type TextSize = "sm" | "md" | "lg" | "xl";

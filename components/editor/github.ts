@@ -70,21 +70,18 @@ export async function publish({
   doc,
   base,
   media,
-  force,
 }: {
   key: string;
   doc: { items: unknown[] };
   /** What the site looked like when this draft was started. */
   base: string;
   media: { path: string; blob: Blob }[];
-  /** Publish even if the site has changed since. */
-  force?: boolean;
 }): Promise<{ sha: string; text: string }> {
   const { default_branch: branch } = await call<{ default_branch: string }>(key, "");
   const ref = `heads/${branch}`;
   const head = (await call<{ object: { sha: string } }>(key, `/git/ref/${ref}`)).object.sha;
   const live = fromBase64((await call<{ content: string }>(key, `/contents/${DOC_PATH}?ref=${head}`)).content);
-  if (!force && !same(live, base)) throw new PublishError("The site was changed somewhere else since you started this draft.", "changed");
+  if (!same(live, base)) throw new PublishError("The site changed since this page was opened. Your draft is safe.", "changed");
 
   const post = <T,>(path: string, body: unknown, method = "POST") => call<T>(key, path, { method, body: JSON.stringify(body) });
   const tree: { path: string; mode: "100644"; type: "blob"; sha?: string; content?: string }[] = [];

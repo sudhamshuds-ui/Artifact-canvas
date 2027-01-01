@@ -1224,6 +1224,70 @@ button {
   }
 }
 
+/* Card beside the pointer: what this is, in one line. */
+.hover-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  pointer-events: none;
+  will-change: transform;
+}
+.hover-card-body {
+  width: max-content;
+  min-width: 190px;
+  max-width: 300px;
+  padding: 12px 15px 13px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: var(--shadow-float-lg);
+  transition: opacity 140ms var(--ease-out), scale 140ms var(--ease-out);
+  @starting-style {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+.hover-card-body > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 20px;
+  white-space: nowrap;
+}
+.hover-card strong {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.hover-card span {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.hover-card p {
+  margin: 3px 0 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.field textarea {
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--fill);
+  font: inherit;
+  line-height: 1.45;
+  resize: none;
+  outline: none;
+  transition: box-shadow 150ms ease;
+}
+.field textarea:focus {
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+.field-label-row .is-long {
+  color: #c92a2a;
+}
+
 /* ---------- editor extras ---------- */
 
 .size-badge {

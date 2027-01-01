@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Canvas from "@/components/canvas/Canvas";
 import { setLocalMedia } from "@/components/canvas/media";
 import type { CanvasDoc } from "@/components/canvas/types";
+import { rebase } from "./merge";
 import { allMedia, dropMedia, loadDraft, loadKey, putMedia, saveDraft, saveKey } from "./draft";
 import { checkKey, NEW_KEY_URL, publish, PublishError, REPO, serialize, waitUntilLive } from "./github";
 
@@ -36,11 +37,9 @@ export default function Editor({ published }: { published: CanvasDoc }) {
     (async () => {
       for (const m of await allMedia().catch(() => [])) setLocalMedia(m.path, URL.createObjectURL(m.blob));
       const draft = loadDraft();
-      const untouched = !draft || serialize(draft.doc) === draft.base;
-      if (draft && !untouched) {
-        base.current = draft.base;
-        latest.current = draft.doc;
-        setDirty(serialize(draft.doc) !== serialize(published));
+      if (draft && serialize(draft.doc) !== draft.base) {
+        latest.current = draft.base === base.current ? draft.doc : rebase(draft.doc, JSON.parse(draft.base) as CanvasDoc, published);
+        setDirty(serialize(latest.current) !== base.current);
       }
       setHasKey(!!loadKey());
       setStart({ doc: latest.current, n: 0 });
@@ -65,7 +64,7 @@ export default function Editor({ published }: { published: CanvasDoc }) {
     return path;
   }, []);
 
-  const go = async (force = false) => {
+  const go = async () => {
     const key = loadKey();
     if (!key) return setOpen(true);
     setState({ at: "publishing" });
@@ -74,7 +73,7 @@ export default function Editor({ published }: { published: CanvasDoc }) {
       const text = JSON.stringify(doc);
       const stored = await allMedia();
       const media = stored.filter((m) => text.includes(m.path));
-      const done = await publish({ key, doc, base: base.current, media, force });
+      const done = await publish({ key, doc, base: base.current, media });
       base.current = done.text;
       saveDraft({ doc: latest.current, base: done.text });
       setDirty(serialize(latest.current) !== done.text);
@@ -176,7 +175,7 @@ export default function Editor({ published }: { published: CanvasDoc }) {
                   ) : (
                     <div className="publish-list">
                       {state.at === "error" && state.changed && (
-                        <button type="button" onClick={() => go(true)}>Publish mine anyway</button>
+                        <button type="button" onClick={() => window.location.reload()}>Reload and bring in those changes</button>
                       )}
                       <a href="/" target="_blank" rel="noreferrer">See the live site</a>
                       <a href={`https://github.com/${REPO}/commits/HEAD/content/canvas.json`} target="_blank" rel="noreferrer">Past versions</a>

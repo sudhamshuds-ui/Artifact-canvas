@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { animate, type AnimationPlaybackControls } from "motion";
 import clsx from "clsx";
-import { CanvasMenu, FocusBar, Inspector, JumpMenu, MultiInspector, TipProvider, Toolbar, ZoomChip, type AlignKind, type MenuEntry } from "./Chrome";
+import { CanvasMenu, FocusBar, HoverCard, Inspector, JumpMenu, MultiInspector, TipProvider, Toolbar, ZoomChip, type AlignKind, type MenuEntry } from "./Chrome";
 import {
   boundsOf,
   childrenOf,
@@ -903,7 +903,22 @@ export default function Canvas({
     vp.setPointerCapture(e.pointerId);
   };
 
+  const cardRef = useRef<HTMLDivElement>(null);
+  const pointerAt = useRef({ x: 0, y: 0 });
+  /** Keep the card beside the pointer, on whichever side has room. */
+  const placeCard = useCallback(() => {
+    const card = cardRef.current, vp = viewportRef.current;
+    if (!card || !vp) return;
+    const { x, y } = pointerAt.current;
+    const w = card.offsetWidth, h = card.offsetHeight, gap = 18;
+    const left = x + gap + w + 12 > vp.clientWidth ? x - gap - w : x + gap;
+    const top = y + gap + h + 12 > vp.clientHeight ? y - gap - h : y + gap;
+    card.style.transform = `translate3d(${Math.max(12, left)}px, ${Math.max(12, top)}px, 0)`;
+  }, []);
+
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    pointerAt.current = local(e);
+    placeCard();
     const p = local(e);
     if (e.pointerType === "touch") pointers.current.set(e.pointerId, p);
 
@@ -933,6 +948,7 @@ export default function Canvas({
         if (!g.moved && Math.hypot(dx, dy) < CLICK_SLOP) return;
         if (!g.moved) {
           g.moved = true;
+          setHovered(null);
           leave();
         }
         g.samples.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
@@ -1154,6 +1170,7 @@ export default function Canvas({
       e.preventDefault();
       cancelFly();
       leave();
+      setHovered(null); // the canvas moved under the pointer
       const r = vpRect.current;
       const c = camRef.current;
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1;
@@ -1405,6 +1422,8 @@ export default function Canvas({
     else toggles.current.delete(id);
   }, []);
 
+  useLayoutEffect(placeCard, [hovered, placeCard]);
+
   // Re-position the overlay whenever React re-renders it (new selection, moved items).
   useLayoutEffect(() => {
     syncOverlay(overlayRef.current, camRef.current);
@@ -1429,6 +1448,7 @@ export default function Canvas({
     return items.some((i) => i.type !== "label" && i.type !== "section" && intersects(i, { ...a, w: 170 / cam.z, h: 52 / cam.z }));
   }, [cam, items]);
 
+  const hoveredItem = !canEdit && !activeId && hovered ? items.find((i) => i.id === hovered) : undefined;
   const single = selected.length === 1 ? items.find((i) => i.id === selected[0]) : undefined;
 
   const menu: (MenuEntry | null)[] = selected.length
@@ -1607,6 +1627,8 @@ export default function Canvas({
             onDelete={deleteSelected}
           />
         ))}
+
+      {hoveredItem && isMedia(hoveredItem) && <HoverCard item={hoveredItem} cardRef={cardRef} />}
 
       {toast && (
         <div className="canvas-toast" role="status">

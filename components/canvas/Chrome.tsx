@@ -109,6 +109,9 @@ export function TipProvider({ children }: { children: React.ReactNode }) {
 
 export type AlignKind = "left" | "centerX" | "right" | "top" | "centerY" | "bottom";
 
+/** Past this many letters a description stops being a one-liner. */
+const SHORT = 48;
+
 const FRAME_PRESETS: { label: string; w: number; h: number }[] = [
   { label: "Desktop", w: 1440, h: 900 },
   { label: "Laptop", w: 1280, h: 800 },
@@ -436,6 +439,25 @@ export function Inspector({
       {item.type === "label" && field("Text", "text", item.text)}
       {item.type !== "text" && item.type !== "label" && field("Title", "title", item.title)}
       {(item.type === "embed" || item.type === "video" || item.type === "image") && field("Tag", "tag", item.tag, "e.g. Prototype")}
+      {canPreset && (
+        <label className="field">
+          <span className="field-label-row">
+            Description
+            <span className={clsx((item.description?.length ?? 0) > SHORT && "is-long")}>{item.description?.length || ""}</span>
+          </span>
+          <textarea
+            rows={2}
+            value={item.description ?? ""}
+            placeholder="One short line, or leave it empty"
+            onBlur={onEndEdit}
+            onChange={(e) => {
+              onBeginEdit();
+              onChange({ description: e.target.value || undefined } as Partial<Item>);
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+          />
+        </label>
+      )}
       {item.type === "embed" && field("URL", "url", item.url)}
       {(item.type === "video" || item.type === "image") && field("Source", "src", item.src)}
 
@@ -674,3 +696,18 @@ export function CanvasMenu({
   );
 }
 export type MenuEntry = { label: string; kbd?: string; danger?: boolean; run: () => void };
+
+/** Name, kind and one line about the piece under the pointer. The canvas moves it, without React. */
+export function HoverCard({ item, cardRef }: { item: EmbedItem | VideoItem | ImageItem; cardRef: React.Ref<HTMLDivElement> }) {
+  return (
+    <div ref={cardRef} className="hover-card" aria-hidden>
+      <div key={item.id} className="hover-card-body">
+        <div>
+          <strong>{item.title}</strong>
+          {item.tag && <span>{item.tag}</span>}
+        </div>
+        {item.description && <p>{item.description}</p>}
+      </div>
+    </div>
+  );
+}

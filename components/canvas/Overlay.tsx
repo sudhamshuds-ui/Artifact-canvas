@@ -58,8 +58,8 @@ export const Overlay = memo(
           ) : null,
         )}
 
-        {/* The name only appears for the frame under the pointer, so the work stays clean. */}
-        {!activeId && hov && hov.type !== "section" && hov.type !== "text" && (
+        {/* Visitors get a card beside the pointer instead (HoverCard). */}
+        {editable && !activeId && hov && hov.type !== "section" && hov.type !== "text" && (
           <div key={hov.id} className="name-tag" data-wr={wr(hov)} data-k="name">
             <span className="name-tag-pill">
               {hov.title || "Untitled"}

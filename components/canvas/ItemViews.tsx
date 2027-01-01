@@ -166,8 +166,8 @@ const hostOf = (url: string) => {
 };
 
 /** Keeps the pointer on the canvas, and makes the frame reachable by keyboard. */
-function Shield({ item }: { item: { id: string; title: string } }) {
-  return <div className="shield" data-item-id={item.id} data-open tabIndex={0} role="button" aria-label={`Open ${item.title}`} />;
+function Shield({ item }: { item: { id: string; title: string; description?: string } }) {
+  return <div className="shield" data-item-id={item.id} data-open tabIndex={0} role="button" aria-label={`Open ${item.title}`} aria-description={item.description} />;
 }
 
 function VideoView({
