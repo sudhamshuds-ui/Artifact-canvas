@@ -23,7 +23,7 @@ Open http://localhost:3000. In dev the canvas is **editable** and every change s
 | Section | `S`, then drag out an area |
 | Add a prototype or media | `+` in the toolbar, or paste a URL anywhere on the canvas |
 | Add a video or image file | Drop it onto the canvas (saved into `public/media`) |
-| Set a thumbnail | Click **Capture** in the panel (uses your local Chrome), run `npm run posters`, or drop an image onto a prototype |
+| Set a thumbnail | Click **Capture** in the panel (uses your local Chrome), or drop an image onto a prototype |
 | See it as a visitor | Edit / View switch, top left |
 | Open a frame | Double-click it. Click outside or Esc to go back |
 | Pan / zoom | Scroll, or Space-drag / `H`. Pinch or Cmd-scroll to zoom |
@@ -40,7 +40,8 @@ Select an item to edit its title, tag, URL and thumbnail in the panel on the rig
 - Left and right arrows step between frames, `F` is full screen, Esc or a click outside goes back to where you were
 - Click the title (or Cmd K) to jump to any piece; `[` and `]` step through them
 - Zoom right into a prototype and it wakes up on its own
-- Labels appear once you zoom in
+- Labels, if you add any, appear once you zoom in
+- On a phone the pieces restack into a column you scroll; the canvas layout stays as it is
 - Link to one item with `?focus=<item id>`, for example `/?focus=checkpoint`
 
 ## Notes
@@ -60,7 +61,7 @@ components/canvas/
   ItemViews.tsx            sections, prototypes, videos, images, text
   Overlay.tsx              names, pinned labels, selection and handles (screen space)
   Chrome.tsx               toolbar, open-frame bar, zoom chip, inspector
-lib/poster.ts, scripts/    thumbnail capture
+lib/poster.ts              thumbnail capture
 content/canvas.json        the layout
 ```
 

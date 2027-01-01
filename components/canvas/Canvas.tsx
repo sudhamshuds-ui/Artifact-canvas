@@ -15,6 +15,8 @@ import {
   normalizeRect,
   paintOrder,
   snapEdge,
+  stackForPhone,
+  STACK_WIDTH,
   snapMove,
   titleFromSrc,
   toWorld,
@@ -55,6 +57,10 @@ const OPEN_PADDING = 28;
 const OPEN_BOTTOM = 64;
 /** At or below this width an open prototype takes the screen's shape instead of its own. */
 const PHONE = 640;
+
+/** Where the phone column starts: side margin, and room for the title above. */
+const STACK_MARGIN = 16;
+const STACK_TOP = 60;
 
 /** The shape a frame takes when opened: its own, or the whole screen on a phone. */
 function openRect(it: Item, vw: number, vh: number): Rect {
@@ -157,6 +163,28 @@ export default function Canvas({
     },
     [applyCamera],
   );
+
+  /** On phones visitors get the pieces restacked as a column. Editing always uses the real layout. */
+  const stacked = useRef(false);
+  const applyStack = (vw: number) => {
+    const want = !editable && vw <= PHONE;
+    if (want === stacked.current) return false;
+    stacked.current = want;
+    setItems(want ? stackForPhone(initial.items) : initial.items, false);
+    return true;
+  };
+  const stackCamera = (vw: number): Camera => ({ z: (vw - STACK_MARGIN * 2) / STACK_WIDTH, x: STACK_MARGIN, y: STACK_TOP });
+
+  /** In the phone column, scrolling only goes up and down, and stops at its ends. */
+  const keepInStack = useCallback((c: Camera): Camera => {
+    const el = viewportRef.current;
+    if (!stacked.current || !el) return c;
+    const home = stackCamera(el.clientWidth);
+    if (c.z > home.z * 1.03) return c;
+    const b = boundsOf(itemsRef.current);
+    const end = el.clientHeight - STACK_MARGIN - (b ? b.h * home.z : 0);
+    return { z: home.z, x: home.x, y: clamp(c.y, Math.min(end, home.y), home.y) };
+  }, []);
 
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [ready, setReady] = useState(false);
@@ -298,7 +326,12 @@ export default function Canvas({
         const dt = Math.min(32, now - last);
         last = now;
         const c = camRef.current;
-        setCam({ ...c, x: c.x + vx * dt, y: c.y + vy * dt });
+        const next = keepInStack({ ...c, x: c.x + vx * dt, y: c.y + vy * dt });
+        if (next.x === c.x && next.y === c.y) {
+          glideRaf.current = null; // reached the end of the column
+          return;
+        }
+        setCam(next);
         const k = Math.pow(DECELERATION, dt);
         vx *= k;
         vy *= k;
@@ -314,7 +347,9 @@ export default function Canvas({
       const el = viewportRef.current;
       const b = boundsOf(itemsRef.current);
       if (!el || !b) return;
-      const target = fitCamera(b, el.clientWidth, el.clientHeight, { padding: Math.min(96, el.clientWidth * 0.06), maxZoom: 1 });
+      const target = stacked.current
+        ? stackCamera(el.clientWidth)
+        : fitCamera(b, el.clientWidth, el.clientHeight, { padding: Math.min(96, el.clientWidth * 0.06), maxZoom: 1 });
       if (animate) flyTo(target);
       else setCam(target);
     },
@@ -397,6 +432,7 @@ export default function Canvas({
     setSize({ w: el.clientWidth, h: el.clientHeight });
     const focus = new URLSearchParams(window.location.search).get("focus");
     const target = focus && itemsRef.current.find((i) => i.id === focus);
+    applyStack(el.clientWidth);
     fitAll(false);
     if (target) {
       returnCam.current = camRef.current;
@@ -414,6 +450,10 @@ export default function Canvas({
     measure();
     const ro = new ResizeObserver(() => {
       measure();
+      if (applyStack(el.clientWidth)) {
+        leave();
+        fitAll(false);
+      }
       setSize({ w: el.clientWidth, h: el.clientHeight });
     });
     ro.observe(el);
@@ -425,8 +465,8 @@ export default function Canvas({
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   useEffect(() => {
-    onChangeRef.current?.({ version: 1, items });
-  }, [items]);
+    if (editable) onChangeRef.current?.({ version: 1, items });
+  }, [items, editable]);
 
   useEffect(() => {
     if (!editable || !persist || editSeq === 0) return;
@@ -826,7 +866,7 @@ export default function Canvas({
         }
         g.samples.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
         if (g.samples.length > 6) g.samples.shift();
-        setCam({ ...g.cam, x: g.cam.x + dx, y: g.cam.y + dy });
+        setCam(keepInStack({ ...g.cam, x: g.cam.x + dx, y: g.cam.y + dy }));
         return;
       }
       case "move": {
@@ -919,6 +959,14 @@ export default function Canvas({
     pointers.current.delete(e.pointerId);
     const g = gesture.current;
     if (g?.kind === "pinch") {
+      const settled = keepInStack(camRef.current);
+      if (settled !== camRef.current) {
+        pointers.current.clear();
+        gesture.current = null;
+        setDragging(false);
+        flyTo(settled);
+        return;
+      }
       if (pointers.current.size === 1) {
         // Seamlessly continue panning with the remaining finger instead of stalling.
         const [rem] = [...pointers.current.values()];
@@ -1010,7 +1058,7 @@ export default function Canvas({
         const d = clamp(e.deltaY * unit, -60, 60);
         setCam(zoomAt(c, c.z * Math.exp(-d * 0.0085), e.clientX - r.left, e.clientY - r.top));
       } else {
-        setCam({ ...c, x: c.x - e.deltaX * unit, y: c.y - e.deltaY * unit });
+        setCam(keepInStack({ ...c, x: c.x - e.deltaX * unit, y: c.y - e.deltaY * unit }));
       }
     };
     el.addEventListener("wheel", onWheel, { passive: false });
@@ -1225,7 +1273,7 @@ export default function Canvas({
   const active = activeId ? items.find((i) => i.id === activeId) : undefined;
   // The prototype you've zoomed right into, by the settled camera. At most one.
   const awakeId = useMemo(() => {
-    if (activeId || !size.w) return null;
+    if (activeId || size.w <= PHONE) return null;
     const c = toWorld(cam, size.w / 2, size.h / 2);
     const it = frameAt(items, c);
     return it?.type === "embed" && it.w * cam.z >= size.w * WAKE_FRACTION ? it.id : null;

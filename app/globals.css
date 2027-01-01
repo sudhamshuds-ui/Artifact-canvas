@@ -111,6 +111,9 @@ button {
 }
 
 /* One frame open: the rest steps back but stays in place, so you know where you are. */
+.item.is-active {
+  z-index: 1;
+}
 .is-open .item:not(.is-active) {
   opacity: 0.16;
 }
@@ -1174,6 +1177,10 @@ button {
     left: 16px;
   }
   .focus-title span {
+    display: none;
+  }
+  .zoom-chip,
+  .tool-full {
     display: none;
   }
   .tool {

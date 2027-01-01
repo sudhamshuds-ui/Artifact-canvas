@@ -1,4 +1,4 @@
-import type { Camera, Item, Rect } from "./types";
+import { isMedia, type Camera, type Item, type Rect } from "./types";
 
 export const MIN_ZOOM = 0.05;
 export const MAX_ZOOM = 4;
@@ -78,6 +78,37 @@ export const paintOrder = (items: Item[]) => {
   const sections = items.filter((i) => i.type === "section").sort((a, b) => b.w * b.h - a.w * a.h);
   return [...sections, ...items.filter((i) => i.type !== "section")];
 };
+
+export const STACK_WIDTH = 3580;
+const STACK_GAP = 60;
+
+/**
+ * Phone layout: the same pieces restacked to fill a narrow screen. Tall ones sit side by
+ * side in pairs, wide ones get a full row. Sections, text and labels belong to the canvas
+ * layout, so they're left out.
+ */
+export function stackForPhone(items: Item[]): Item[] {
+  const media = items.filter(isMedia).sort((a, b) => a.x + a.w / 2 - (b.x + b.w / 2));
+  const tall = media.filter((i) => i.w / i.h < 1.1);
+  const rows: Item[][] = [];
+  for (let i = 0; i < tall.length; i += 2) rows.push(tall.slice(i, i + 2));
+  for (const it of media) if (!tall.includes(it)) rows.push([it]);
+
+  const out: Item[] = [];
+  let y = 0;
+  for (const row of rows) {
+    const ratios = row.reduce((sum, i) => sum + i.w / i.h, 0);
+    const h = (STACK_WIDTH - STACK_GAP * (row.length - 1)) / ratios;
+    let x = 0;
+    for (const it of row) {
+      const w = (h * it.w) / it.h;
+      out.push({ ...it, x, y, w, h });
+      x += w + STACK_GAP;
+    }
+    y += h + STACK_GAP;
+  }
+  return out;
+}
 
 export type Guide = {
   axis: "x" | "y";

@@ -79,7 +79,7 @@ export async function capturePosterImage({
   const h = Math.min(2000, Math.max(240, Math.round(height)));
   const safe = sanitizePosterSlug(slug);
   await mkdir(outDir, { recursive: true });
-  const filePath = path.join(outDir, `${safe}.png`);
+  const filePath = path.join(outDir, `${safe}.webp`);
   await unlink(filePath).catch(() => {});
 
   await execFileAsync(
@@ -90,6 +90,8 @@ export async function capturePosterImage({
       "--disable-dev-shm-usage",
       "--enable-unsafe-swiftshader",
       "--hide-scrollbars",
+      // Let scripts, fonts and WebGL settle before the picture is taken.
+      "--virtual-time-budget=6000",
       "--force-device-scale-factor=2",
       `--window-size=${w},${h}`,
       `--screenshot=${filePath}`,
@@ -103,5 +105,5 @@ export async function capturePosterImage({
     throw new Error("Chrome exited without writing a screenshot.");
   }
 
-  return `/media/posters/${safe}.png`;
+  return `/media/posters/${safe}.webp`;
 }

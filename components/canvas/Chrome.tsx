@@ -3,21 +3,13 @@
 import { Popover } from "@base-ui/react/popover";
 import { Tooltip } from "@base-ui/react/tooltip";
 import clsx from "clsx";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { EmbedItem, ImageItem, Item, TextSize, Tool, VideoItem } from "./types";
 
 const Icon = {
   select: (
     <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden>
       <path d="M5 3.5 15.5 9l-4.6 1.4L8.7 15 5 3.5Z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-    </svg>
-  ),
-  hand: (
-    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden>
-      <path
-        d="M7 9.5V4.75a1.25 1.25 0 0 1 2.5 0V9m0-.5V3.75a1.25 1.25 0 0 1 2.5 0V9m0-.25v-3.5a1.25 1.25 0 0 1 2.5 0V11a6 6 0 0 1-6 6h-.4a5 5 0 0 1-3.9-1.9L3.4 13.6a1.3 1.3 0 0 1 1.9-1.8L7 13.5V9.5"
-        fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"
-      />
     </svg>
   ),
   text: (
@@ -79,9 +71,9 @@ const Icon = {
   ),
 };
 
-const TOOLS: { id: Tool; label: string; key: string }[] = [
+// Panning needs no button: scroll, hold Space, or press H.
+const TOOLS: { id: Exclude<Tool, "hand">; label: string; key: string }[] = [
   { id: "select", label: "Move", key: "V" },
-  { id: "hand", label: "Hand", key: "H" },
   { id: "text", label: "Text", key: "T" },
   { id: "label", label: "Label", key: "L" },
   { id: "section", label: "Section", key: "S" },
@@ -196,6 +188,15 @@ export function FocusBar({
   onFullscreen?: () => void;
   onClose: () => void;
 }) {
+  // A page that never loads keeps its thumbnail; say so rather than "Loading" forever.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (status !== "loading") return;
+    const t = setTimeout(() => setSlow(true), 10000);
+    return () => clearTimeout(t);
+  }, [item.id, status]);
+
   return (
     <div className="focus-bar material" role="toolbar" aria-label={`${item.title} controls`}>
       <Tip label="Previous" kbd="←">
@@ -209,14 +210,14 @@ export function FocusBar({
         {status === "private" ? (
           <span>Private, preview only</span>
         ) : status === "loading" ? (
-          <span className="is-loading">Loading</span>
+          <span className={slow ? undefined : "is-loading"}>{slow ? "Not loading, try a new tab" : "Loading"}</span>
         ) : (
           item.tag && <span>{item.tag}</span>
         )}
       </div>
       {onFullscreen && (
         <Tip label="Full screen" kbd="F">
-          <button type="button" className="tool" aria-label="Full screen" onClick={onFullscreen}>{Icon.full}</button>
+          <button type="button" className="tool tool-full" aria-label="Full screen" onClick={onFullscreen}>{Icon.full}</button>
         </Tip>
       )}
       {item.type === "embed" && status !== "private" && (

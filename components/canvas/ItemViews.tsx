@@ -93,12 +93,6 @@ function EmbedView({ item, active, live, allowEmbeds, openZoom, onReady }: Embed
   }, [mounted, wanted]);
 
   useEffect(() => {
-    if (!mounted || loaded) return;
-    const t = setTimeout(() => setLoaded(true), 8000);
-    return () => clearTimeout(t);
-  }, [mounted, loaded]);
-
-  useEffect(() => {
     onReady(item.id, mounted && loaded);
   }, [item.id, mounted, loaded, onReady]);
 
