@@ -5,9 +5,9 @@ import { mediaUrl } from "./media";
 import type { Version } from "./types";
 
 /** Small ticks between two key steps. */
-const BETWEEN = 4;
+const BETWEEN = 9;
 /** Distance between ticks, px. */
-const PITCH = 14;
+const PITCH = 7;
 
 const day = (date?: string) =>
   date ? new Date(`${date}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long" }) : null;
@@ -42,9 +42,9 @@ export function Timeline({
   const swell = useCallback((at: number | null) => {
     const ticks = rail.current?.querySelectorAll<HTMLElement>(".tick");
     ticks?.forEach((t, i) => {
-      // at is measured in ticks; the bump covers about three either side.
-      const f = at == null ? 0 : Math.exp(-(((i - at) / 2.4) ** 2));
-      t.style.transform = f > 0.01 ? `scaleX(${1 + f * (t.dataset.key ? 0.9 : 2.4)})` : "";
+      // at is measured in ticks; the swell fades out about 40px either side.
+      const f = at == null ? 0 : Math.exp(-(((i - at) / 4) ** 2));
+      t.style.transform = f > 0.01 ? `scaleX(${1 + f * (!t.dataset.key ? 3.2 : Math.abs(i - at!) <= (BETWEEN + 1) / 2 ? 0.4 : 0.9)})` : "";
     });
   }, []);
 
@@ -58,14 +58,11 @@ export function Timeline({
     if (first) top.current = first.top + first.height / 2;
   };
 
-  useEffect(() => {
-    for (const v of versions) new Image().src = mediaUrl(v.image); // no gaps on the first slide
-  }, [versions]);
   useLayoutEffect(() => {
     if (!over) swell(null);
   }, [over, swell]);
 
-  const names = [{ step: "Now", note: undefined as string | undefined, date: undefined as string | undefined }, ...versions];
+  const names = [{ step: "Live", note: undefined as string | undefined, date: undefined as string | undefined }, ...versions];
 
   return (
     <div
@@ -139,3 +136,32 @@ export function Timeline({
 }
 
 export const versionDay = day;
+
+/**
+ * Get a history ready before it's needed: the pictures first, then the files the versions
+ * run on, one at a time so nothing else has to wait.
+ */
+const warmed = new Set<string>();
+export function warmPictures(versions: Version[]) {
+  for (const v of versions) {
+    if (warmed.has(v.image)) continue;
+    warmed.add(v.image);
+    const img = new Image();
+    img.src = mediaUrl(v.image);
+    img.decode().catch(() => {});
+  }
+}
+export async function warmBuilds(versions: Version[]) {
+  for (const { url } of versions) {
+    if (!url?.startsWith("/") || warmed.has(url)) continue;
+    warmed.add(url);
+    try {
+      const html = await (await fetch(url, { priority: "low" })).text();
+      for (const [, file] of html.matchAll(/(?:src|href)="(\/versions\/[^"]+\.(?:js|css|glb))"/g)) {
+        if (warmed.has(file)) continue;
+        warmed.add(file);
+        await (await fetch(file, { priority: "low" })).arrayBuffer();
+      }
+    } catch {} // only a head start; the version loads by itself when opened
+  }
+}

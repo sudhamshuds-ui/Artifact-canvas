@@ -2,11 +2,15 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   devIndicators: false,
-  // Past versions run sandboxed, which makes them another origin to this site. Let them
-  // load their own scripts and models.
+  // Past versions never change and their file names carry a fingerprint, so browsers can
+  // keep them for good.
   async headers() {
-    return [{ source: "/versions/:path*", headers: [{ key: "Access-Control-Allow-Origin", value: "*" }] }];
-  },
-};
+    return [
+      {
+        source: "/versions/:piece/:kind(assets|models)/:file*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+    ];
+  },};
 
 export default nextConfig;

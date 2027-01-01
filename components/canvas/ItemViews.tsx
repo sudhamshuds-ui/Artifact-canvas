@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { mediaUrl } from "./media";
 import type { EmbedItem, ImageItem, Item, SectionItem, TextItem, VideoItem } from "./types";
 
@@ -19,7 +19,9 @@ type CommonProps = {
   openZoom: number;
   onReady: (id: string, ready: boolean) => void;
   past: number;
+  /** Pressed, rather than just passing over. */
   pastKept: boolean;
+  onPastReady: (ready: boolean) => void;
 };
 
 const box = (it: Item): React.CSSProperties => ({
@@ -66,11 +68,11 @@ type EmbedProps = {
   onReady: CommonProps["onReady"];
   /** Which past version to show, counting back from 1. 0 is the live page. */
   past: number;
-  /** The viewer stopped on that version, so load it for real. */
   pastKept: boolean;
+  onPastReady: (ready: boolean) => void;
 };
 
-function EmbedView({ item, active, live, weak, allowEmbeds, openZoom, onReady, past, pastKept }: EmbedProps) {
+function EmbedView({ item, active, live, weak, allowEmbeds, openZoom, onReady, past, pastKept, onPastReady }: EmbedProps) {
   const [mounted, setMounted] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -152,7 +154,7 @@ function EmbedView({ item, active, live, weak, allowEmbeds, openZoom, onReady, p
           allow="fullscreen; autoplay; clipboard-write; accelerometer; gyroscope; camera"
         />
       )}
-      {active && item.versions && <PastVersions item={item} past={past} kept={pastKept} page={page} allowEmbeds={allowEmbeds} />}
+      {active && item.versions && <PastVersions item={item} past={past} kept={pastKept} page={page} allowEmbeds={allowEmbeds} onReady={onPastReady} />}
       {!(active && loaded) && <Shield item={item} />}
       {active && !loaded && allowEmbeds && !item.still && (
         <div className="starting" style={{ transform: `translate(-50%, -50%) scale(${1 / openZoom})` }}>
@@ -164,9 +166,17 @@ function EmbedView({ item, active, live, weak, allowEmbeds, openZoom, onReady, p
   );
 }
 
+/** Resting on a step this long starts that version behind its picture. */
+const DWELL = 110;
+/** After pressing its start button, how long a version gets to fill up before it shows. */
+const FILL_TIME = 1100;
+/** Versions kept running: the one you're on and the one before it. */
+const KEEP_PAST = 2;
+
 /**
  * Past versions, over the live page. Pictures while sliding, all loaded and switched without a
- * fade so it flips like a book; then the real version on top once you've stopped on it.
+ * fade so it flips like a book. The real version starts behind the picture as soon as you
+ * rest on a step, and takes over when you press to stay there.
  */
 function PastVersions({
   item,
@@ -174,42 +184,100 @@ function PastVersions({
   kept,
   page,
   allowEmbeds,
+  onReady,
 }: {
   item: EmbedItem;
   past: number;
   kept: boolean;
   page: { w: number; h: number };
   allowEmbeds: boolean;
+  onReady: (ready: boolean) => void;
 }) {
   const versions = item.versions ?? [];
-  const url = kept && past > 0 && allowEmbeds ? versions[past - 1]?.url : undefined;
-  const [shown, setShown] = useState<string | null>(null);
-  const [booted, setBooted] = useState<string | null>(null);
+  const url = past > 0 && allowEmbeds ? versions[past - 1]?.url : undefined;
+  const [running, setRunning] = useState<string[]>([]);
+  const [drawn, setDrawn] = useState<ReadonlySet<string>>(new Set());
+
   useEffect(() => {
-    setShown(null);
-    if (!url) return setBooted(null);
-    const t = setTimeout(() => setBooted(url), 250);
+    if (!url) return;
+    const t = setTimeout(() => setRunning((r) => [...r.filter((u) => u !== url), url].slice(-KEEP_PAST)), DWELL);
     return () => clearTimeout(t);
   }, [url]);
+
+  const onDrawn = useCallback((u: string, yes: boolean) => {
+    setDrawn((prev) => {
+      const next = new Set(prev);
+      if (yes) next.add(u);
+      else next.delete(u);
+      return next;
+    });
+  }, []);
+  const ready = kept && !!url && drawn.has(url);
+  useEffect(() => onReady(ready), [ready, onReady]);
+
   return (
     <div className={`past${past > 0 ? " is-on" : ""}`}>
       {versions.map((v, i) => (
         <img key={v.image} src={mediaUrl(v.image)} alt="" draggable={false} className={i === past - 1 ? "is-on" : undefined} />
       ))}
-      {booted && booted === url && (
-        <iframe
-          key={booted}
-          src={booted}
-          title={`${item.title}, ${versions[past - 1]?.step}`}
-          className={shown === booted ? "is-loaded" : undefined}
-          // These are served from this site, so keep them out of its storage.
-          sandbox="allow-scripts"
+      {running.map((u) => (
+        <PastFrame
+          key={u}
+          url={u}
+          title={`${item.title}, ${versions.find((v) => v.url === u)?.step ?? "earlier version"}`}
+          press={versions.find((v) => v.url === u)?.press}
+          show={u === url && ready}
+          onDrawn={onDrawn}
           style={{ width: page.w, height: page.h, transform: `scale(${item.w / page.w}, ${item.h / page.h})` }}
-          onLoad={() => setTimeout(() => setShown(booted), DRAW_TIME)}
         />
-      )}
+      ))}
     </div>
   );
+}
+
+function PastFrame({
+  url,
+  title,
+  press,
+  show,
+  onDrawn,
+  style,
+}: {
+  url: string;
+  title: string;
+  press?: string;
+  show: boolean;
+  onDrawn: (url: string, yes: boolean) => void;
+  style: React.CSSProperties;
+}) {
+  const ref = useRef<HTMLIFrameElement>(null);
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout>;
+    const started = Date.now();
+    const check = () => {
+      // Versions are served from this site, so we can see when one has a canvas to draw on,
+      // and set it going.
+      let up = false, pressed = false;
+      try {
+        const doc = ref.current?.contentDocument;
+        up = !!doc?.querySelector("canvas");
+        if (up && press) {
+          const button = [...doc!.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(press));
+          button?.click();
+          pressed = !!button;
+          up = pressed;
+        }
+      } catch {}
+      if (up || Date.now() - started > 6000) t = setTimeout(() => onDrawn(url, true), pressed ? FILL_TIME : 350);
+      else t = setTimeout(check, 60);
+    };
+    check();
+    return () => {
+      clearTimeout(t);
+      onDrawn(url, false);
+    };
+  }, [url, press, onDrawn]);
+  return <iframe ref={ref} src={url} title={title} className={show ? "is-loaded" : undefined} style={style} />;
 }
 
 const hostOf = (url: string) => {
@@ -418,6 +486,7 @@ export const ItemView = memo(function ItemView(props: CommonProps & { item: Item
           onReady={props.onReady}
           past={props.past}
           pastKept={props.pastKept}
+          onPastReady={props.onPastReady}
         />
       );
     case "video":

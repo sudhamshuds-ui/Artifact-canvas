@@ -26,7 +26,7 @@ import {
 } from "./geometry";
 import { mediaUrl } from "./media";
 import { ItemView } from "./ItemViews";
-import { Timeline } from "./Timeline";
+import { Timeline, warmBuilds, warmPictures } from "./Timeline";
 import { Overlay, syncOverlay } from "./Overlay";
 import { isMedia, type Camera, type CanvasDoc, type Handle, type Item, type LabelItem, type Rect, type TextItem, type Tool } from "./types";
 
@@ -457,10 +457,25 @@ export default function Canvas({
   const [kept, setKept] = useState(0);
   const [preview, setPreview] = useState<number | null>(null);
   const pastStep = preview ?? kept;
+  const [pastReady, setPastReady] = useState(false);
   useEffect(() => {
     setKept(0);
     setPreview(null);
+    const it = itemsRef.current.find((i) => i.id === activeId);
+    if (it?.type !== "embed" || !it.versions || savesData()) return;
+    const { versions } = it;
+    warmPictures(versions);
+    const t = setTimeout(() => warmBuilds(versions), 1200); // once the piece itself is up
+    return () => clearTimeout(t);
   }, [activeId]);
+  // Pictures are light, so have them all before anyone opens a piece.
+  useEffect(() => {
+    if (savesData() || window.innerWidth <= PHONE) return;
+    const t = setTimeout(() => {
+      for (const it of itemsRef.current) if (it.type === "embed" && it.versions) warmPictures(it.versions);
+    }, 2500);
+    return () => clearTimeout(t);
+  }, []);
 
   const fullscreen = useCallback(() => {
     const el = activeRef.current && worldRef.current?.querySelector(`.frame[data-item-id="${activeRef.current}"]`);
@@ -1545,6 +1560,7 @@ export default function Canvas({
               onReady={onReady}
               past={activeId === it.id ? pastStep : 0}
               pastKept={activeId === it.id && preview === null}
+              onPastReady={setPastReady}
               editingText={editingText === it.id}
               onTextCommit={onTextCommit}
               onMeasure={onMeasure}
@@ -1632,6 +1648,8 @@ export default function Canvas({
         <FocusBar
           item={active}
           version={pastStep > 0 && active.type === "embed" ? active.versions?.[pastStep - 1] : undefined}
+          versionReady={pastReady}
+          versionWaiting={allowEmbeds && preview === null && !pastReady}
           onNow={() => setKept(0)}
           status={
             active.type !== "embed" ? null : active.still ? "private" : !allowEmbeds ? "picture" : readyIds.has(active.id) ? "live" : "loading"

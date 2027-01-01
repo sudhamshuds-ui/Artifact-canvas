@@ -626,13 +626,20 @@ button {
 .focus-title span {
   color: var(--ink-2);
 }
+/* The dot alone: an old version, running. */
+.focus-title .is-running {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .focus-title .is-live {
   display: flex;
   align-items: center;
   gap: 6px;
   color: #16793c;
 }
-.focus-title .is-live::before {
+.focus-title .is-live::before,
+.focus-title .is-running::before {
   content: "";
   width: 7px;
   height: 7px;
@@ -1340,11 +1347,11 @@ button {
 .tick {
   position: absolute;
   left: 12px;
-  width: 8px;
-  height: 2px;
-  margin-top: -1px;
+  width: 7px;
+  height: 1.5px;
+  margin-top: -0.75px;
   border-radius: 1px;
-  background: #a6a6a6;
+  background: #b0b0b0;
   transform-origin: 0 50%;
   transition: transform 90ms linear, background-color 120ms ease;
 }
@@ -1352,18 +1359,20 @@ button {
   transition-duration: 260ms, 120ms;
   transition-timing-function: var(--ease-out), ease;
 }
+/* Key steps in mid grey; the one you're on in black. */
 .tick[data-key] {
-  width: 20px;
-  background: var(--ink);
+  width: 18px;
+  background: #757575;
 }
 .tick.is-here {
-  background: var(--accent);
+  width: 26px;
+  background: var(--ink);
 }
 .timeline-step {
   position: absolute;
   left: 64px;
   translate: 0 -10px;
-  width: 168px;
+  width: 180px;
   font-size: 14px;
   line-height: 20px;
   color: #666;
@@ -1396,7 +1405,7 @@ button {
   opacity: 1;
 }
 .timeline:focus-visible .tick.is-here {
-  box-shadow: 0 0 0 3px rgba(13, 153, 255, 0.3);
+  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.16);
 }
 .to-now {
   margin: -4px -6px -4px 0;

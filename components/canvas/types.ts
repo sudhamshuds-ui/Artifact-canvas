@@ -19,8 +19,10 @@ export type Version = {
   date?: string;
   /** Shown while sliding. */
   image: string;
-  /** The version itself, loaded once you stop on it. */
+  /** The version itself, shown once you press on the step. */
   url?: string;
+  /** A button in it to press first, so it doesn't open on an empty screen. */
+  press?: string;
 };
 
 /** A live website or prototype, shown in an iframe. */
