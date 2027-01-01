@@ -46,7 +46,7 @@ Select an item to edit its title, tag, URL and thumbnail in the panel on the rig
 
 ## Notes
 
-- Only one prototype runs at a time; everything else is a thumbnail.
+- Prototypes start loading when you point at them, and stay loaded for 45 seconds after you leave. Everything else is a thumbnail.
 - Prototypes load in iframes. If one shows blank, its site may block embedding: allow it with a `Content-Security-Policy: frame-ancestors` header that includes this site's domain.
 - Keep videos small (H.264 MP4 or WebM, around 1080p, a few MB). For large files, host them elsewhere (e.g. Vercel Blob) and paste the URL.
 - `.claude/skills/` contains Emil Kowalski's design engineering skills (MIT), used to guide the motion and interaction polish.

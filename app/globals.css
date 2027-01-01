@@ -159,6 +159,48 @@ button {
   object-fit: contain;
 }
 
+/* Until the prototype takes over, its thumbnail must not pass for the real thing. */
+.embed .poster {
+  transition: opacity 200ms var(--ease-out);
+}
+.embed.is-active:has(.starting) .poster {
+  opacity: 0.45;
+}
+.starting {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 14px;
+  border-radius: 11px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity 160ms var(--ease-out);
+  @starting-style {
+    opacity: 0;
+  }
+}
+.spinner {
+  width: 13px;
+  height: 13px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 600ms linear infinite;
+}
+@keyframes spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
 .embed-placeholder {
   position: absolute;
   inset: 0;
@@ -579,6 +621,19 @@ button {
 }
 .focus-title span {
   color: var(--ink-2);
+}
+.focus-title .is-live {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #16793c;
+}
+.focus-title .is-live::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22a953;
 }
 .focus-title .is-loading {
   animation: breathe 1.2s ease-in-out infinite alternate;
@@ -1176,7 +1231,7 @@ button {
     top: 16px;
     left: 16px;
   }
-  .focus-title span {
+  .focus-title span:not(.is-live) {
     display: none;
   }
   .zoom-chip,

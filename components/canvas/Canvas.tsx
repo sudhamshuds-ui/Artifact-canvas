@@ -237,6 +237,14 @@ export default function Canvas({
     });
   }, []);
 
+  // Resting the pointer on a piece for a moment starts loading it. One at a time.
+  const [warmId, setWarmId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!hovered || activeId || dragging) return;
+    const t = setTimeout(() => setWarmId(hovered), 120);
+    return () => clearTimeout(t);
+  }, [hovered, activeId, dragging]);
+
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
 
@@ -1327,6 +1335,7 @@ export default function Canvas({
               editable={canEdit}
               active={activeId === it.id}
               live={awakeId === it.id}
+              warm={!canEdit && warmId === it.id}
               openZoom={size.w ? openCamera(it, size.w, size.h).z : 1}
               onReady={onReady}
               editingText={editingText === it.id}
@@ -1400,7 +1409,7 @@ export default function Canvas({
         <FocusBar
           item={active}
           status={
-            active.type !== "embed" ? null : active.still ? "private" : !allowEmbeds ? null : readyIds.has(active.id) ? "live" : "loading"
+            active.type !== "embed" ? null : active.still ? "private" : !allowEmbeds ? "picture" : readyIds.has(active.id) ? "live" : "loading"
           }
           onPrev={() => step(-1)}
           onNext={() => step(1)}

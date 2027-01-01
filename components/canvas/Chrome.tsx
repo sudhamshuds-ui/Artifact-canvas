@@ -181,7 +181,7 @@ export function FocusBar({
   onClose,
 }: {
   item: EmbedItem | VideoItem | ImageItem;
-  status: "loading" | "live" | "private" | null;
+  status: "loading" | "live" | "private" | "picture" | null;
   onPrev: () => void;
   onNext: () => void;
   /** Missing where the browser can't do it (iPhone). */
@@ -208,9 +208,13 @@ export function FocusBar({
       <div className="focus-title" aria-live="polite">
         <strong>{item.title}</strong>
         {status === "private" ? (
-          <span>Private, preview only</span>
+          <span>Private, picture only</span>
+        ) : status === "picture" ? (
+          <span>Picture only in this preview</span>
+        ) : status === "live" ? (
+          <span className="is-live">Live</span>
         ) : status === "loading" ? (
-          <span className={slow ? undefined : "is-loading"}>{slow ? "Not loading, try a new tab" : "Loading"}</span>
+          <span className={slow ? undefined : "is-loading"}>{slow ? "Not loading, try a new tab" : "Starting"}</span>
         ) : (
           item.tag && <span>{item.tag}</span>
         )}
