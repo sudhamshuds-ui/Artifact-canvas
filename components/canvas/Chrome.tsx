@@ -1,9 +1,11 @@
 "use client";
 
+import { ContextMenu } from "@base-ui/react/context-menu";
 import { Popover } from "@base-ui/react/popover";
 import { Tooltip } from "@base-ui/react/tooltip";
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
+import { mediaUrl } from "./media";
 import type { EmbedItem, ImageItem, Item, TextSize, Tool, VideoItem } from "./types";
 
 const Icon = {
@@ -119,10 +121,12 @@ export function Toolbar({
   tool,
   setTool,
   onAdd,
+  onFiles,
 }: {
   tool: Tool;
   setTool: (t: Tool) => void;
   onAdd: (src: string) => void;
+  onFiles: (files: File[]) => void;
 }) {
   const [adding, setAdding] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -162,7 +166,19 @@ export function Toolbar({
               >
                 <input ref={inputRef} placeholder="Paste a URL, or /media/clip.mp4" spellCheck={false} aria-label="URL or media path" />
               </form>
-              <p className="popover-note">Prototypes load live. You can also paste a link anywhere, or drop videos and images onto the canvas.</p>
+              <label className="upload">
+                Upload images or videos
+                <input
+                  type="file"
+                  multiple
+                  accept="image/*,video/mp4,video/webm,video/quicktime"
+                  onChange={(e) => {
+                    onFiles([...(e.target.files ?? [])]);
+                    setAdding(false);
+                  }}
+                />
+              </label>
+              <p className="popover-note">You can also paste a link or an image anywhere, or drop files straight onto the canvas.</p>
             </Popover.Popup>
           </Popover.Positioner>
         </Popover.Portal>
@@ -276,8 +292,8 @@ export function JumpMenu({
 }) {
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger className={clsx("brand-name", open && "is-open")} aria-label="Playground, jump to a piece">
-        Playground
+      <Popover.Trigger className={clsx("brand-name", open && "is-open")} aria-label="Artifacts, jump to a piece">
+        Artifacts
         <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden>
           <path d="m4.5 6.5 3.5 3.5 3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
@@ -293,7 +309,7 @@ export function JumpMenu({
               const thumb = it.type === "image" ? it.src : it.poster;
               return (
                 <button key={it.id} type="button" className="jump-row" onClick={() => { setOpen(false); onJump(it.id); }}>
-                  <span className="jump-thumb">{thumb && <img src={thumb} alt="" />}</span>
+                  <span className="jump-thumb">{thumb && <img src={mediaUrl(thumb)} alt="" />}</span>
                   <span className="jump-row-title">{it.title}</span>
                   {it.tag && <span className="jump-row-tag">{it.tag}</span>}
                 </button>
@@ -624,3 +640,37 @@ export function MultiInspector({
     </div>
   );
 }
+
+/** Right-click menu. Wraps the canvas itself, so it opens wherever you click. */
+export function CanvasMenu({
+  enabled,
+  entries,
+  children,
+}: {
+  enabled: boolean;
+  entries: (MenuEntry | null)[];
+  children: React.ReactElement;
+}) {
+  return (
+    <ContextMenu.Root disabled={!enabled}>
+      <ContextMenu.Trigger render={children} />
+      <ContextMenu.Portal>
+        <ContextMenu.Positioner className="menu-layer">
+          <ContextMenu.Popup className="menu material">
+            {entries.map((m, i) =>
+              m ? (
+                <ContextMenu.Item key={m.label} className={clsx("menu-item", m.danger && "danger")} onClick={m.run}>
+                  {m.label}
+                  {m.kbd && <kbd>{m.kbd}</kbd>}
+                </ContextMenu.Item>
+              ) : (
+                <ContextMenu.Separator key={i} className="menu-line" />
+              ),
+            )}
+          </ContextMenu.Popup>
+        </ContextMenu.Positioner>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
+  );
+}
+export type MenuEntry = { label: string; kbd?: string; danger?: boolean; run: () => void };

@@ -100,6 +100,17 @@ export const Overlay = memo(
             />
           ))}
         {editable && sel.length > 1 && <Box r={groupRect(sel)} className="group-outline" />}
+        {editable && sel.length > 1 &&
+          (["nw", "ne", "se", "sw"] as Handle[]).map((h) => (
+            <div key={h} className={`handle handle-${h}`} data-handle={h} data-handle-for="group" data-wr={wr(groupRect(sel))} data-k={`h-${h}`} />
+          ))}
+        {editable && single && !activeId && (
+          <div className="size-badge" data-wr={wr(single)} data-k="size">
+            <span>
+              {Math.round(single.w)} × {Math.round(single.h)}
+            </span>
+          </div>
+        )}
         {marquee && <Box r={marquee} className="marquee" />}
         {guides.map((g) => (
           <div
@@ -215,6 +226,9 @@ export function syncOverlay(root: HTMLElement | null, cam: Camera) {
       s.visibility = show ? "" : "hidden";
       // Bottom-left corner of the frame, kept on screen when the frame runs past it.
       if (show) s.transform = `translate3d(${Math.max(x, 0)}px, ${Math.min(y + h, root.clientHeight)}px, 0)`;
+    } else if (k === "size") {
+      s.visibility = w >= 40 ? "" : "hidden";
+      s.transform = `translate3d(${x + w / 2}px, ${y + h}px, 0)`;
     } else if (k === "note") {
       s.transform = `translate3d(${x}px, ${y}px, 0)`;
       const pw = Number(el.dataset.pw);

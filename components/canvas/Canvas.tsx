@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { animate, type AnimationPlaybackControls } from "motion";
 import clsx from "clsx";
-import { FocusBar, Inspector, JumpMenu, MultiInspector, TipProvider, Toolbar, ZoomChip, type AlignKind } from "./Chrome";
+import { CanvasMenu, FocusBar, Inspector, JumpMenu, MultiInspector, TipProvider, Toolbar, ZoomChip, type AlignKind, type MenuEntry } from "./Chrome";
 import {
   boundsOf,
   childrenOf,
@@ -24,6 +24,7 @@ import {
   zoomAt,
   type Guide,
 } from "./geometry";
+import { mediaUrl } from "./media";
 import { ItemView } from "./ItemViews";
 import { Overlay, syncOverlay } from "./Overlay";
 import { isMedia, type Camera, type CanvasDoc, type Handle, type Item, type LabelItem, type Rect, type TextItem, type Tool } from "./types";
@@ -42,6 +43,7 @@ type Gesture =
       clickId: string;
     }
   | { kind: "resize"; sx: number; sy: number; handle: Handle; orig: Item; others: Rect[]; before: Item[] }
+  | { kind: "scale"; sx: number; sy: number; handle: Handle; rect: Rect; orig: Item[]; before: Item[] }
   | { kind: "marquee"; start: { x: number; y: number }; base: string[] }
   | { kind: "section"; start: { x: number; y: number } }
   | { kind: "pinch"; dist: number; cx: number; cy: number; cam: Camera };
@@ -49,6 +51,8 @@ type Gesture =
 const CLICK_SLOP = 4;
 const MIN_SIZE = 40;
 const SNAP_PX = 6;
+/** Marks canvas items on the clipboard, so copies can move between tabs. */
+const CLIP = "artifacts-canvas:";
 const DEFAULT_FRAME = { w: 1280, h: 800 };
 /** How many prototypes run at once: the ones nearest the middle of the screen. */
 const MAX_LIVE = 8;
@@ -85,6 +89,8 @@ type CanvasProps = {
   onChange?: (doc: CanvasDoc) => void;
   /** Turns a dropped file into a URL. Defaults to the local upload API. */
   uploadFile?: (file: File) => Promise<string | null>;
+  /** Extra controls beside the title, such as Publish. */
+  header?: React.ReactNode;
 };
 
 async function uploadToApi(file: File) {
@@ -102,6 +108,7 @@ export default function Canvas({
   allowEmbeds = true,
   onChange,
   uploadFile = uploadToApi,
+  header,
 }: CanvasProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
@@ -217,7 +224,7 @@ export default function Canvas({
 
   const gesture = useRef<Gesture | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const lastClick = useRef({ id: "", t: 0 });
+  const lastClick = useRef({ id: "", t: 0, x: 0, y: 0 });
   const toggles = useRef(new Map<string, () => void>());
   const past = useRef<Item[][]>([]);
   const future = useRef<Item[][]>([]);
@@ -550,23 +557,45 @@ export default function Canvas({
     setActiveId(null);
   }, [remember, setItems]);
 
+  /** Copies with fresh ids. Labels stay pinned to their frame's copy. */
+  const copiesOf = (list: Item[], dx: number, dy: number) => {
+    const ids = new Map(list.map((i) => [i.id, uid()]));
+    return list.map((i) => ({
+      ...i,
+      id: ids.get(i.id)!,
+      x: i.x + dx,
+      y: i.y + dy,
+      ...(i.type === "label" && i.on ? { on: ids.get(i.on) ?? i.on } : null),
+    }));
+  };
+  const selectionWithCarriedOf = (sel: string[]) => {
+    const ids = withCarried(sel, itemsRef.current);
+    return itemsRef.current.filter((i) => ids.has(i.id));
+  };
+  const selectionWithCarried = () => selectionWithCarriedOf(selectedRef.current);
   const duplicateSelected = useCallback(() => {
-    if (!selectedRef.current.length) return;
-    const all = itemsRef.current;
-    const copying = withCarried(selectedRef.current, all);
-    const ids = new Map([...copying].map((id) => [id, uid()]));
-    addItems(
-      all
-        .filter((i) => copying.has(i.id))
-        .map((i) => ({
-          ...i,
-          id: ids.get(i.id)!,
-          x: i.x + 40,
-          y: i.y + 40,
-          ...(i.type === "label" && i.on ? { on: ids.get(i.on) ?? i.on } : null),
-        })),
-    );
+    const list = selectionWithCarried();
+    if (list.length) addItems(copiesOf(list, 40, 40));
   }, [addItems]);
+
+  const copySelected = () => {
+    const list = selectionWithCarried();
+    if (list.length) navigator.clipboard?.writeText(CLIP + JSON.stringify(list)).catch(() => {});
+  };
+
+  /** Stacking order is list order. */
+  const restack = useCallback(
+    (to: "front" | "back") => {
+      const ids = withCarried(selectedRef.current, itemsRef.current);
+      if (!ids.size) return;
+      remember(itemsRef.current);
+      setItems((prev) => {
+        const moved = prev.filter((i) => ids.has(i.id)), rest = prev.filter((i) => !ids.has(i.id));
+        return to === "front" ? [...rest, ...moved] : [...moved, ...rest];
+      });
+    },
+    [remember, setItems],
+  );
 
   const alignSelected = useCallback(
     (kind: AlignKind) => {
@@ -757,6 +786,11 @@ export default function Canvas({
       setDragging(true);
       return;
     }
+    if (e.button === 2 && !activeId) {
+      // The menu acts on what's under the pointer.
+      if (id && !selectedRef.current.includes(id)) setSelected([id]);
+      else if (!id) setSelected([]);
+    }
     if (e.button !== 0) return;
     if (activeId) {
       if (id !== activeId) close();
@@ -767,6 +801,15 @@ export default function Canvas({
 
     if (handleEl && canEdit) {
       const hid = handleEl.dataset.handleFor!;
+      if (hid === "group") {
+        const list = selectionWithCarried();
+        const rect = boundsOf(list.filter((i) => i.type !== "label"));
+        if (!rect) return;
+        gesture.current = { kind: "scale", sx: e.clientX, sy: e.clientY, handle: handleEl.dataset.handle as Handle, rect, orig: list, before: itemsRef.current };
+        vp.setPointerCapture(e.pointerId);
+        setDragging(true);
+        return;
+      }
       const orig = itemsRef.current.find((i) => i.id === hid);
       if (!orig) return;
       gesture.current = { kind: "resize", sx: e.clientX, sy: e.clientY, handle: handleEl.dataset.handle as Handle, orig, others: snapTargets(itemsRef.current, new Set([hid])), before: itemsRef.current };
@@ -803,8 +846,9 @@ export default function Canvas({
     if (item && id) {
       // Double click: open a prototype for interaction, or edit text.
       const now = performance.now();
-      const isDouble = lastClick.current.id === id && now - lastClick.current.t < 350;
-      lastClick.current = { id, t: now };
+      const last = lastClick.current;
+      const isDouble = last.id === id && now - last.t < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 8;
+      lastClick.current = { id, t: now, x: e.clientX, y: e.clientY };
       if (isDouble) {
         if (item.type === "text" || item.type === "label") {
           e.preventDefault();
@@ -828,6 +872,16 @@ export default function Canvas({
         setSelected(sel);
       }
 
+      const before = itemsRef.current;
+      // Alt-drag leaves the original behind and drags a copy.
+      if (e.altKey && !e.shiftKey) {
+        const list = selectionWithCarriedOf(sel);
+        const copies = copiesOf(list, 0, 0);
+        setItems((prev) => [...prev, ...copies], false);
+        sel = copies.filter((_, i) => sel.includes(list[i].id)).map((c) => c.id);
+        setSelected(sel);
+      }
+
       // Sections carry the items that sit inside them.
       const all = itemsRef.current;
       const moving = withCarried(sel, all);
@@ -836,7 +890,7 @@ export default function Canvas({
       const movingRect = boundsOf(all.filter((i) => moving.has(i.id) && i.type !== "label")) ?? item;
       // Labels sit anywhere on a frame, so they don't snap.
       const others = item.type === "label" ? [] : snapTargets(all, moving);
-      gesture.current = { kind: "move", sx: e.clientX, sy: e.clientY, orig, movingRect, others, before: all, moved: false, clickId: id };
+      gesture.current = { kind: "move", sx: e.clientX, sy: e.clientY, orig, movingRect, others, before, moved: false, clickId: id };
       vp.setPointerCapture(e.pointerId);
       setDragging(true);
       return;
@@ -890,7 +944,7 @@ export default function Canvas({
         let dx = (e.clientX - g.sx) / z, dy = (e.clientY - g.sy) / z;
         if (!g.moved && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < CLICK_SLOP) return;
         g.moved = true;
-        if (!e.altKey && g.others.length) {
+        if (!(e.metaKey || e.ctrlKey) && g.others.length) {
           const snapped = snapMove(g.movingRect, dx, dy, g.others, SNAP_PX / z);
           dx = snapped.dx;
           dy = snapped.dy;
@@ -915,19 +969,28 @@ export default function Canvas({
         if (hd.includes("s")) h = o.h + dy;
         if (hd.includes("w")) { w = o.w - dx; x = o.x + dx; }
         if (hd.includes("n")) { h = o.h - dy; y = o.y + dy; }
-        // Shift keeps proportions on corner handles. Images keep them by default.
-        const keepRatio = hd.length === 2 && (e.shiftKey !== (o.type === "image"));
+        // Corners scale a piece; edges change its shape. Shift swaps that on corners.
+        const keepRatio = hd.length === 2 && e.shiftKey !== isMedia(o);
         const nextGuides: Guide[] = [];
         if (keepRatio) {
           const ratio = o.w / Math.max(1, o.h);
           if (Math.abs(dx) > Math.abs(dy)) h = w / ratio;
           else w = h * ratio;
+          if (!(e.metaKey || e.ctrlKey)) {
+            const right = hd.includes("e");
+            const s = snapEdge(right ? o.x + w : o.x + o.w - w, "x", o.y, o.y + h, g.others, SNAP_PX / z);
+            if (s.guide) {
+              w = right ? s.value - o.x : o.x + o.w - s.value;
+              h = w / ratio;
+              nextGuides.push(s.guide);
+            }
+          }
           if (w < MIN_SIZE) { w = MIN_SIZE; h = w / ratio; }
           if (h < MIN_SIZE) { h = MIN_SIZE; w = h * ratio; }
           if (hd.includes("w")) x = o.x + o.w - w;
           if (hd.includes("n")) y = o.y + o.h - h;
         } else {
-          if (!e.altKey && g.others.length) {
+          if (!(e.metaKey || e.ctrlKey) && g.others.length) {
             const thresh = SNAP_PX / z;
             if (hd.includes("e")) {
               const s = snapEdge(x + w, "x", y, y + h, g.others, thresh);
@@ -952,6 +1015,25 @@ export default function Canvas({
         setGuides((prev) => (nextGuides.length || prev.length ? nextGuides : prev));
         const patch = o.type === "text" ? { x, w } : { x, y, w, h };
         patchItem(o.id, Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, Math.round(v)])) as Partial<Item>);
+        // Labels keep their spot on the picture.
+        for (const l of g.before)
+          if (l.type === "label" && l.on === o.id)
+            patchItem(l.id, { x: Math.round(x + ((l.x - o.x) / o.w) * w), y: Math.round(y + ((l.y - o.y) / o.h) * h) });
+        return;
+      }
+      case "scale": {
+        const { rect: b, handle: hd } = g;
+        const dx = ((e.clientX - g.sx) / z) * (hd.includes("w") ? -1 : 1);
+        const dy = ((e.clientY - g.sy) / z) * (hd.includes("n") ? -1 : 1);
+        const f = Math.max(MIN_SIZE / b.w, Math.abs(dx / b.w) > Math.abs(dy / b.h) ? 1 + dx / b.w : 1 + dy / b.h);
+        const ax = hd.includes("w") ? b.x + b.w : b.x, ay = hd.includes("n") ? b.y + b.h : b.y;
+        const next = new Map(
+          g.orig.map((o) => [
+            o.id,
+            { ...o, x: Math.round(ax + (o.x - ax) * f), y: Math.round(ay + (o.y - ay) * f), w: Math.round(o.w * f), h: Math.round(o.h * f) } as Item,
+          ]),
+        );
+        setItems((prev) => prev.map((it) => next.get(it.id) ?? it));
         return;
       }
       case "marquee": {
@@ -1039,9 +1121,13 @@ export default function Canvas({
           const it = itemsRef.current.find((i) => i.id === g.clickId);
           if (it?.type === "label") patchItem(it.id, { on: frameAt(itemsRef.current, it)?.id } as Partial<Item>);
         }
-        else if (!e.shiftKey && selectedRef.current.length > 1) setSelected([g.clickId]);
+        else if (itemsRef.current.length !== g.before.length) {
+          setItems(g.before, false); // Alt-click without a drag: no copy
+          setSelected([g.clickId]);
+        } else if (!e.shiftKey && selectedRef.current.length > 1) setSelected([g.clickId]);
         break;
       case "resize":
+      case "scale":
         if (itemsRef.current !== g.before) remember(g.before);
         break;
       case "marquee":
@@ -1149,12 +1235,16 @@ export default function Canvas({
         setJumpOpen((o) => !o);
         return;
       }
-      if (!mod && (e.key === "[" || e.key === "]")) return step(e.key === "[" ? -1 : 1);
+      if (!mod && (e.key === "[" || e.key === "]") && !(canEdit && selectedRef.current.length)) return step(e.key === "[" ? -1 : 1);
       if (!canEdit || activeId) return;
       if (e.shiftKey && e.code === "Digit2") {
         const b = boundsOf(itemsRef.current.filter((i) => selectedRef.current.includes(i.id)));
         if (b && el) setCam(fitCamera(b, el.clientWidth, el.clientHeight, { padding: 72, maxZoom: 2 }));
         return;
+      }
+      if (e.key === "]" || e.key === "[") {
+        if (mod) e.preventDefault();
+        return restack(e.key === "]" ? "front" : "back");
       }
       if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();
@@ -1213,7 +1303,7 @@ export default function Canvas({
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", blur);
     };
-  }, [activeId, canEdit, fitAll, resetZoom, setCam, undo, redo, duplicateSelected, deleteSelected, remember, setItems, open, close, leave, step, fullscreen]);
+  }, [activeId, canEdit, fitAll, resetZoom, setCam, undo, redo, restack, duplicateSelected, deleteSelected, remember, setItems, open, close, leave, step, fullscreen]);
 
   // ---- paste a URL / drop a file (editing only) ---------------------------
   useEffect(() => {
@@ -1221,38 +1311,73 @@ export default function Canvas({
     const onPaste = (e: ClipboardEvent) => {
       const t = e.target;
       if (t instanceof HTMLElement && (t.isContentEditable || t.tagName === "INPUT")) return;
+      const files = [...(e.clipboardData?.files ?? [])];
+      if (files.length) {
+        e.preventDefault();
+        addFilesRef.current(files);
+        return;
+      }
       const text = e.clipboardData?.getData("text/plain")?.trim();
+      if (text?.startsWith(CLIP)) {
+        e.preventDefault();
+        try {
+          const list = JSON.parse(text.slice(CLIP.length)) as Item[];
+          const here = boundsOf(list), c = viewportCenterWorld();
+          // Paste beside the originals when they're on this canvas, otherwise in the middle of the view.
+          const known = list.some((i) => itemsRef.current.some((x) => x.id === i.id));
+          if (here) addItems(known ? copiesOf(list, 60, 60) : copiesOf(list, Math.round(c.x - here.x - here.w / 2), Math.round(c.y - here.y - here.h / 2)));
+        } catch {}
+        return;
+      }
       if (text && /^(https?:\/\/|\/)\S+$/.test(text)) {
         e.preventDefault();
         addFromSource(text);
       }
     };
+    const onCopy = (e: ClipboardEvent) => {
+      if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.tagName === "INPUT")) return;
+      const list = selectionWithCarried();
+      if (!list.length) return;
+      e.preventDefault();
+      e.clipboardData?.setData("text/plain", CLIP + JSON.stringify(list));
+      if (e.type === "cut") deleteSelected();
+    };
+    window.addEventListener("copy", onCopy);
+    window.addEventListener("cut", onCopy);
     window.addEventListener("paste", onPaste);
-    return () => window.removeEventListener("paste", onPaste);
-  }, [canEdit, addFromSource]);
+    return () => {
+      window.removeEventListener("paste", onPaste);
+      window.removeEventListener("copy", onCopy);
+      window.removeEventListener("cut", onCopy);
+    };
+  }, [canEdit, addFromSource, addItems, deleteSelected]);
 
-  const onDrop = async (e: React.DragEvent) => {
-    if (!canEdit) return;
-    e.preventDefault();
-    const files = [...e.dataTransfer.files];
-    const p = local(e);
-    const world = toWorld(camRef.current, p.x, p.y);
+  const addFiles = async (files: File[], at?: { x: number; y: number }) => {
+    const world = at ?? viewportCenterWorld();
     for (const [i, file] of files.entries()) {
       const src = await uploadFile(file).catch(() => null);
       if (!src) {
-        showToast(`Couldn't add ${file.name}. Use MP4, WebM, GIF, PNG, JPG or WebP`, 3200);
+        showToast(`Couldn't add ${file.name}. Use MP4, WebM, GIF, PNG, JPG or WebP, up to 45 MB`, 4000);
         continue;
       }
       // An image dropped on a prototype becomes its thumbnail.
-      const under = frameAt(itemsRef.current, world);
+      const under = at && frameAt(itemsRef.current, world);
       if (under?.type === "embed" && file.type.startsWith("image/")) {
         remember(itemsRef.current);
         patchItem(under.id, { poster: src });
-        showToast("Thumbnail updated");
+        showToast("Cover updated");
         continue;
       }
       await addFromSource(src, { x: world.x + i * 40, y: world.y + i * 40 });
     }
+  };
+  const addFilesRef = useRef(addFiles);
+  addFilesRef.current = addFiles;
+  const onDrop = (e: React.DragEvent) => {
+    if (!canEdit) return;
+    e.preventDefault();
+    const p = local(e);
+    addFiles([...e.dataTransfer.files], toWorld(camRef.current, p.x, p.y));
   };
 
   // ---- callbacks for item views --------------------------------------------
@@ -1306,6 +1431,27 @@ export default function Canvas({
 
   const single = selected.length === 1 ? items.find((i) => i.id === selected[0]) : undefined;
 
+  const menu: (MenuEntry | null)[] = selected.length
+    ? [
+        ...(single && isMedia(single) ? [{ label: "Open", kbd: "Double-click", run: () => open(single) }, null] : []),
+        { label: "Copy", kbd: "⌘C", run: copySelected },
+        { label: "Duplicate", kbd: "⌘D", run: duplicateSelected },
+        null,
+        { label: "Bring to front", kbd: "]", run: () => restack("front") },
+        { label: "Send to back", kbd: "[", run: () => restack("back") },
+        { label: "Put in a section", run: wrapInSection },
+        ...(single && isMedia(single) ? [{ label: "Copy link", run: () => copyFocusLink(single.id) }] : []),
+        null,
+        { label: "Delete", kbd: "⌫", danger: true, run: deleteSelected },
+      ]
+    : [
+        { label: "Select everything", kbd: "⌘A", run: () => setSelected(itemsRef.current.map((i) => i.id)) },
+        { label: "Show everything", kbd: "⇧1", run: () => fitAll() },
+        null,
+        { label: "Undo", kbd: "⌘Z", run: undo },
+        { label: "Redo", kbd: "⇧⌘Z", run: redo },
+      ];
+
   const cursor =
     dragging && (gesture.current?.kind === "pan" || tool === "hand" || spaceDown)
       ? "grabbing"
@@ -1320,6 +1466,7 @@ export default function Canvas({
   return (
     <TipProvider>
     <div className={clsx("canvas", canEdit ? "is-editable" : "is-view", ready && "is-ready", activeId && "is-open")}>
+      <CanvasMenu enabled={canEdit && !active && !editingText} entries={menu}>
       <div
         ref={viewportRef}
         className={clsx("viewport", dragging && "is-dragging", (tool !== "select" || spaceDown) && "is-tool")}
@@ -1373,6 +1520,7 @@ export default function Canvas({
           onTextCommit={onTextCommit}
         />
       </div>
+      </CanvasMenu>
 
       <header className={clsx("brand", titleCovered && "is-covered")}>
         <JumpMenu
@@ -1388,7 +1536,7 @@ export default function Canvas({
             fitAll();
           }}
         />
-        {editable && persist && (
+        {editable && (
           <div className="dev-switch" role="group" aria-label="Canvas mode">
             {(["Edit", "View"] as const).map((m) => (
               <button
@@ -1412,9 +1560,10 @@ export default function Canvas({
             {saveState === "saving" ? "Saving…" : saveState === "error" ? "Couldn't save" : "Saved"}
           </span>
         )}
+        {header}
       </header>
 
-      {canEdit && !active && <Toolbar tool={tool} setTool={setTool} onAdd={(src) => addFromSource(src)} />}
+      {canEdit && !active && <Toolbar tool={tool} setTool={setTool} onAdd={(src) => addFromSource(src)} onFiles={(files) => addFiles(files)} />}
 
       {active && isMedia(active) && (
         <FocusBar
@@ -1508,7 +1657,7 @@ function measureMedia(src: string, type: "image" | "video"): Promise<{ w: number
         resolve({ w: img.naturalWidth || 960, h: img.naturalHeight || 540 });
       };
       img.onerror = reject;
-      img.src = src;
+      img.src = mediaUrl(src);
     } else {
       const v = document.createElement("video");
       v.preload = "metadata";
@@ -1517,7 +1666,7 @@ function measureMedia(src: string, type: "image" | "video"): Promise<{ w: number
         resolve({ w: v.videoWidth || 960, h: v.videoHeight || 540 });
       };
       v.onerror = reject;
-      v.src = src;
+      v.src = mediaUrl(src);
     }
   });
 }

@@ -2,6 +2,10 @@
 
 An infinite canvas for prototypes, motion studies and visual work. Visitors can pan, zoom, play videos and use live prototypes. Editing only happens locally.
 
+## Edit it online
+
+Open `/edit` on the live site. Drafts save in that browser as you go, added files included. **Publish** makes one commit to this repository, and the site rebuilds itself. The first time, it asks for a GitHub key (fine-grained, this repository only, *Contents: read and write*), which stays in that browser. Anyone can open `/edit` and play with their own draft; only someone with a key can publish.
+
 ## Run it
 
 ```bash
@@ -9,19 +13,22 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000. In dev the canvas is **editable** and every change saves to `content/canvas.json`. Commit that file and deploy: the live site is always **view-only**.
+Open http://localhost:3000. In dev the canvas is **editable** and every change saves to `content/canvas.json`. Commit that file and deploy: the live site itself is **view-only**.
 
 ## Editing
 
 | Action | How |
 |---|---|
-| Move | Drag. Snaps to other frames; hold Alt to turn that off. A section carries what's inside it |
-| Resize | Drag a corner or edge. Shift keeps proportions (images keep them by default) |
+| Move | Drag. Snaps to other frames; hold Cmd to turn that off. A section carries what's inside it |
+| Scale | Drag a corner. Works on several pieces at once |
+| Change shape | Drag an edge, or Shift-drag a corner |
+| Copy while dragging | Hold Alt. Cmd C, X and V work too |
+| Stacking order | `]` to the front, `[` to the back |
 | Select many | Shift-click, or drag a box on empty canvas. Then align, tidy into a row, or wrap in a section |
 | Text | `T`, click, type. Double-click or Enter to edit again |
 | Label | `L`, click a spot, type. It pins to the frame under it and moves with it |
 | Section | `S`, then drag out an area |
-| Add a prototype or media | `+` in the toolbar, or paste a URL anywhere on the canvas |
+| Add a prototype or media | `+` in the toolbar to paste a link or upload, or paste a link or image anywhere |
 | Add a video or image file | Drop it onto the canvas (saved into `public/media`) |
 | Set a thumbnail | Click **Capture** in the panel (uses your local Chrome), or drop an image onto a prototype |
 | See it as a visitor | Edit / View switch, top left |
@@ -55,6 +62,7 @@ Select an item to edit its title, tag, URL and thumbnail in the panel on the rig
 ```
 app/page.tsx               loads content/canvas.json
 app/api/                   local-only save, upload and thumbnail capture
+components/editor/         the /edit page: drafts and publishing to GitHub
 components/canvas/
   Canvas.tsx               camera, gestures, selection, history, keyboard
   ItemViews.tsx            sections, prototypes, videos, images, text

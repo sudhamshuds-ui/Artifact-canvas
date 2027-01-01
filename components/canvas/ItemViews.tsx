@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { mediaUrl } from "./media";
 import type { EmbedItem, ImageItem, Item, SectionItem, TextItem, VideoItem } from "./types";
 
 type CommonProps = {
@@ -126,7 +127,7 @@ function EmbedView({ item, active, live, weak, allowEmbeds, openZoom, onReady }:
   return (
     <div className={`item frame embed${active ? " is-active" : ""}`} data-item-id={item.id} style={box(item)}>
       {item.poster ? (
-        <img className="poster" src={item.poster} alt="" draggable={false} decoding="async" />
+        <img className="poster" src={mediaUrl(item.poster)} alt="" draggable={false} decoding="async" />
       ) : (
         <div className="embed-placeholder">
           <span className="embed-placeholder-title">{item.title}</span>
@@ -222,8 +223,8 @@ function VideoView({
     <div className="item frame video" data-item-id={item.id} style={box(item)}>
       <video
         ref={ref}
-        src={item.src}
-        poster={item.poster}
+        src={mediaUrl(item.src)}
+        poster={mediaUrl(item.poster)}
         muted={muted}
         loop
         playsInline
@@ -280,7 +281,7 @@ function VideoView({
 function ImageView({ item }: { item: ImageItem }) {
   return (
     <div className="item frame image" data-item-id={item.id} style={box(item)}>
-      <img src={item.src} alt={item.title} draggable={false} decoding="async" />
+      <img src={mediaUrl(item.src)} alt={item.title} draggable={false} decoding="async" />
       <Shield item={item} />
     </div>
   );
