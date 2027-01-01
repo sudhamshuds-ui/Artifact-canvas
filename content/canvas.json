@@ -5,6 +5,6 @@
     {"id": "forage-kitchen", "type": "embed", "title": "Forage Kitchen", "tag": "Mini game", "url": "https://forage-style-lab.vercel.app/kitchen", "poster": "/media/forage-kitchen.webp", "x": 612, "y": 2163, "w": 1759, "h": 1183},
     {"id": "squishy-grok", "type": "embed", "title": "Squishy Grok", "tag": "Experiment", "url": "https://squishy-grok.vercel.app/", "poster": "/media/squishy-grok.webp", "x": 2433, "y": 1377, "w": 1133, "h": 1258},
     {"id": "checkpoint", "type": "embed", "title": "Checkpoint", "tag": "Inspiration archive product", "url": "https://checkpoint-psi-three.vercel.app/", "poster": "/media/checkpoint.webp", "still": true, "x": 3628, "y": 1377, "w": 2559, "h": 1265},
-    {"id": "field", "type": "embed", "title": "Field", "tag": "Creative tool", "url": "https://field-topaz.vercel.app/", "poster": "/media/field.webp", "cover": true, "x": 2433, "y": 2684, "w": 2559, "h": 1273}
+    {"id": "field", "type": "embed", "title": "Field", "tag": "Creative tool", "url": "https://field-topaz.vercel.app/", "poster": "/media/field.webp", "x": 2433, "y": 2684, "w": 2559, "h": 1273}
   ]
 }
