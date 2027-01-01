@@ -507,6 +507,12 @@ export default function Canvas({
         leave();
         fitAll(false);
       }
+      // An open piece keeps filling the window, whether it was resized or the browser zoomed.
+      const open = itemsRef.current.find((i) => i.id === activeRef.current);
+      if (open) {
+        cancelFly();
+        focusItem(open, false);
+      }
       setSize({ w: el.clientWidth, h: el.clientHeight });
     });
     ro.observe(el);
@@ -1214,6 +1220,23 @@ export default function Canvas({
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, [setCam, leave]);
+
+  // A page inside an iframe keeps its scroll events, and the browser would zoom the whole window.
+  // While ctrl or cmd is held the open page lets them through, so they zoom the canvas instead.
+  useEffect(() => {
+    const set = (on: boolean) => document.documentElement.classList.toggle("is-zoom-key", on);
+    const onKey = (e: KeyboardEvent) => set(e.ctrlKey || e.metaKey);
+    const off = () => set(false);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKey);
+    window.addEventListener("blur", off);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKey);
+      window.removeEventListener("blur", off);
+      off();
+    };
+  }, []);
 
   // Stop Safari's own page zoom on trackpad pinch.
   useEffect(() => {

@@ -1292,6 +1292,11 @@ button {
   color: #c92a2a;
 }
 
+/* Ctrl or cmd is held: scrolling over an open page zooms the canvas, not the browser. */
+.is-zoom-key .embed iframe.is-loaded {
+  pointer-events: none;
+}
+
 /* ---------- past versions ---------- */
 
 .past {
