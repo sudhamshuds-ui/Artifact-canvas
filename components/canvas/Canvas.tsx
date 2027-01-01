@@ -461,7 +461,7 @@ export default function Canvas({
     setKept(0);
     setPreview(null);
     const it = itemsRef.current.find((i) => i.id === activeId);
-    if (it?.type === "embed" && it.versions && !savesData()) warmHistory(it.versions);
+    if (it?.type === "embed" && it.versions && !savesData() && window.innerWidth > PHONE) warmHistory(it.versions);
   }, [activeId]);
   // Films are light, so once things have settled fetch them before anyone opens a piece.
   useEffect(() => {
@@ -1553,6 +1553,7 @@ export default function Canvas({
               weak={weak}
               openZoom={size.w ? openCamera(it, size.w, size.h).z : 1}
               onReady={onReady}
+              history={size.w > PHONE}
               past={activeId === it.id ? pastStep : 0}
               editingText={editingText === it.id}
               onTextCommit={onTextCommit}

@@ -19,6 +19,8 @@ type CommonProps = {
   weak: boolean;
   openZoom: number;
   onReady: (id: string, ready: boolean) => void;
+  /** Whether there is room for its timeline (not on phones). */
+  history: boolean;
   past: number;
 };
 
@@ -64,11 +66,12 @@ type EmbedProps = {
   /** Camera zoom when this frame is open. The page is laid out at that size, so it opens at a true 100%. */
   openZoom: number;
   onReady: CommonProps["onReady"];
+  history: boolean;
   /** Which past version to show, counting back from 1. 0 is the live page. */
   past: number;
 };
 
-function EmbedView({ item, active, live, weak, allowEmbeds, openZoom, onReady, past }: EmbedProps) {
+function EmbedView({ item, active, live, weak, allowEmbeds, openZoom, onReady, history, past }: EmbedProps) {
   const [mounted, setMounted] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -150,7 +153,7 @@ function EmbedView({ item, active, live, weak, allowEmbeds, openZoom, onReady, p
           allow="fullscreen; autoplay; clipboard-write; accelerometer; gyroscope; camera"
         />
       )}
-      {active && item.versions && <PastVersions versions={item.versions} past={past} />}
+      {active && history && item.versions && <PastVersions versions={item.versions} past={past} />}
       {!(active && loaded) && <Shield item={item} />}
       {active && !loaded && allowEmbeds && !item.still && (
         <div className="starting" style={{ transform: `translate(-50%, -50%) scale(${1 / openZoom})` }}>
@@ -404,6 +407,7 @@ export const ItemView = memo(function ItemView(props: CommonProps & { item: Item
           allowEmbeds={props.allowEmbeds}
           openZoom={props.openZoom}
           onReady={props.onReady}
+          history={props.history}
           past={props.past}
         />
       );
