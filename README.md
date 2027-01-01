@@ -15,18 +15,19 @@ Open http://localhost:3000. In dev the canvas is **editable** and every change s
 
 | Action | How |
 |---|---|
-| Move | Drag. Dragging a section moves everything inside it |
+| Move | Drag. Snaps to other frames; hold Alt to turn that off. A section carries what's inside it |
 | Resize | Drag a corner or edge. Shift keeps proportions (images keep them by default) |
-| Select many | Shift-click, or drag a box on empty canvas |
+| Select many | Shift-click, or drag a box on empty canvas. Then align, tidy into a row, or wrap in a section |
 | Text | `T`, click, type. Double-click or Enter to edit again |
 | Label | `L`, click a spot, type. It pins to the frame under it and moves with it |
 | Section | `S`, then drag out an area |
 | Add a prototype or media | `+` in the toolbar, or paste a URL anywhere on the canvas |
 | Add a video or image file | Drop it onto the canvas (saved into `public/media`) |
-| Set a thumbnail | Drop an image onto a prototype |
+| Set a thumbnail | Click **Capture** in the panel (uses your local Chrome), run `npm run posters`, or drop an image onto a prototype |
+| See it as a visitor | Edit / View switch, top left |
 | Open a frame | Double-click it. Click outside or Esc to go back |
 | Pan / zoom | Scroll, or Space-drag / `H`. Pinch or Cmd-scroll to zoom |
-| Fit all / 100% | Shift 1 / Shift 0 |
+| Fit all / selection / 100% | Shift 1 / Shift 2 / Shift 0 |
 | Undo, redo, duplicate, delete | Cmd Z, Cmd Shift Z, Cmd D, Backspace |
 
 Select an item to edit its title, tag, URL and thumbnail in the panel on the right. Tick "Thumbnail only" for prototypes visitors can't open, such as anything behind a sign-in.
@@ -37,6 +38,7 @@ Select an item to edit its title, tag, URL and thumbnail in the panel on the rig
 - Hover a frame to see its name
 - Click it to open it: it flies in, the live prototype takes over from the thumbnail at a true 100%, and the rest fades back. On a phone it takes the shape of the screen
 - Left and right arrows step between frames, `F` is full screen, Esc or a click outside goes back to where you were
+- Click the title (or Cmd K) to jump to any piece; `[` and `]` step through them
 - Zoom right into a prototype and it wakes up on its own
 - Labels appear once you zoom in
 - Link to one item with `?focus=<item id>`, for example `/?focus=checkpoint`
@@ -52,12 +54,13 @@ Select an item to edit its title, tag, URL and thumbnail in the panel on the rig
 
 ```
 app/page.tsx               loads content/canvas.json
-app/api/layout, api/upload local-only save and upload
+app/api/                   local-only save, upload and thumbnail capture
 components/canvas/
   Canvas.tsx               camera, gestures, selection, history, keyboard
   ItemViews.tsx            sections, prototypes, videos, images, text
   Overlay.tsx              names, pinned labels, selection and handles (screen space)
   Chrome.tsx               toolbar, open-frame bar, zoom chip, inspector
+lib/poster.ts, scripts/    thumbnail capture
 content/canvas.json        the layout
 ```
 

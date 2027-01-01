@@ -113,6 +113,16 @@ export function TipProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
+export type AlignKind = "left" | "centerX" | "right" | "top" | "centerY" | "bottom";
+
+const FRAME_PRESETS: { label: string; w: number; h: number }[] = [
+  { label: "Desktop", w: 1440, h: 900 },
+  { label: "Laptop", w: 1280, h: 800 },
+  { label: "Mobile", w: 390, h: 844 },
+  { label: "16:9", w: 1280, h: 720 },
+  { label: "1:1", w: 800, h: 800 },
+];
+
 export function Toolbar({
   tool,
   setTool,
@@ -245,18 +255,72 @@ export function ZoomChip({
   );
 }
 
+/** The title doubles as an index: every piece on the canvas, one click (or Cmd K) away. */
+export function JumpMenu({
+  items,
+  open,
+  setOpen,
+  onJump,
+  onOverview,
+}: {
+  items: (EmbedItem | VideoItem | ImageItem)[];
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  onJump: (id: string) => void;
+  onOverview: () => void;
+}) {
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger className={clsx("brand-name", open && "is-open")} aria-label="Playground, jump to a piece">
+        Playground
+        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden>
+          <path d="m4.5 6.5 3.5 3.5 3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner side="bottom" align="start" sideOffset={6}>
+          <Popover.Popup className="popover jump-popover material">
+            <button type="button" className="jump-row" onClick={() => { setOpen(false); onOverview(); }}>
+              <span className="jump-row-title">Everything</span>
+              <kbd>⇧1</kbd>
+            </button>
+            {items.map((it) => {
+              const thumb = it.type === "image" ? it.src : it.poster;
+              return (
+                <button key={it.id} type="button" className="jump-row" onClick={() => { setOpen(false); onJump(it.id); }}>
+                  <span className="jump-thumb">{thumb && <img src={thumb} alt="" />}</span>
+                  <span className="jump-row-title">{it.title}</span>
+                  {it.tag && <span className="jump-row-tag">{it.tag}</span>}
+                </button>
+              );
+            })}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
 export function Inspector({
   item,
+  capturingPoster,
   onChange,
   onBeginEdit,
+  onEndEdit,
   onDelete,
   onInteract,
+  onCopyLink,
+  onCapturePoster,
 }: {
   item: Item;
+  capturingPoster?: boolean;
   onChange: (patch: Partial<Item>) => void;
   onBeginEdit: () => void;
+  onEndEdit: () => void;
   onDelete: () => void;
   onInteract: () => void;
+  onCopyLink: () => void;
+  onCapturePoster?: () => void;
 }) {
   const field = (label: string, key: string, value: string | undefined, placeholder?: string) => (
     <label className="field">
@@ -265,30 +329,124 @@ export function Inspector({
         value={value ?? ""}
         placeholder={placeholder}
         spellCheck={false}
-        onFocus={onBeginEdit}
-        onChange={(e) => onChange({ [key]: e.target.value } as Partial<Item>)}
+        onBlur={onEndEdit}
+        onChange={(e) => {
+          onBeginEdit();
+          onChange({ [key]: e.target.value } as Partial<Item>);
+        }}
+        onKeyDown={(e) => e.stopPropagation()}
+      />
+    </label>
+  );
+
+  const dimInput = (axis: "w" | "h", label: string, val: number) => (
+    <label className="dim-field">
+      <span>{label}</span>
+      <input
+        type="number"
+        min={40}
+        max={10000}
+        value={Math.round(val)}
+        onBlur={onEndEdit}
+        onChange={(e) => {
+          const n = Number(e.target.value);
+          if (!Number.isFinite(n) || n < 40) return;
+          onBeginEdit();
+          onChange({ [axis]: Math.round(n) } as Partial<Item>);
+        }}
         onKeyDown={(e) => e.stopPropagation()}
       />
     </label>
   );
 
   const kind = { section: "Section", embed: "Prototype", video: "Video", image: "Image", text: "Text", label: "Label" }[item.type];
+  const canPreset = item.type === "embed" || item.type === "video" || item.type === "image";
 
   return (
     <div className="inspector material">
       <div className="inspector-head">
         <span>{kind}</span>
-        <span className="inspector-dim">
-          {item.type !== "label" && `${Math.round(item.w)} × ${Math.round(item.h)}`}
-        </span>
+        {item.type !== "text" && item.type !== "label" && (
+          <Tip label="Copy link to item" side="left">
+            <button type="button" className="inspector-icon-btn" aria-label="Copy focus link" onClick={onCopyLink}>
+              <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden>
+                <path
+                  d="M6.7 9.3a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-1 1M9.3 6.7a3 3 0 0 0-4.2 0l-2 2a3 3 0 1 0 4.2 4.2l1-1"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+          </Tip>
+        )}
       </div>
+
+      {item.type !== "label" && (
+        <div className="dim-row">
+          {dimInput("w", "W", item.w)}
+          {item.type !== "text" && dimInput("h", "H", item.h)}
+        </div>
+      )}
+
+      {canPreset && (
+        <div className="preset-row" role="group" aria-label="Frame size presets">
+          {FRAME_PRESETS.map((p) => {
+            const on = Math.round(item.w) === p.w && Math.round(item.h) === p.h;
+            return (
+              <button
+                key={p.label}
+                type="button"
+                className={clsx("preset-chip", on && "is-on")}
+                onClick={() => {
+                  onBeginEdit();
+                  onChange({ w: p.w, h: p.h } as Partial<Item>);
+                  onEndEdit();
+                }}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {item.type === "label" && field("Text", "text", item.text)}
       {item.type !== "text" && item.type !== "label" && field("Title", "title", item.title)}
       {(item.type === "embed" || item.type === "video" || item.type === "image") && field("Tag", "tag", item.tag, "e.g. Prototype")}
       {item.type === "embed" && field("URL", "url", item.url)}
       {(item.type === "video" || item.type === "image") && field("Source", "src", item.src)}
-      {(item.type === "embed" || item.type === "video") && field("Thumbnail", "poster", item.poster, "Drop an image on the frame")}
+
+      {(item.type === "embed" || item.type === "video") && (
+        <div className="field">
+          <div className="field-label-row">
+            <span>Thumbnail</span>
+            {item.type === "embed" && onCapturePoster && (
+              <button
+                type="button"
+                className="field-inline-btn"
+                disabled={capturingPoster}
+                onClick={onCapturePoster}
+              >
+                {capturingPoster ? "Capturing…" : "Capture"}
+              </button>
+            )}
+          </div>
+          <input
+            value={item.poster ?? ""}
+            placeholder="Capture, or drop an image on the frame"
+            spellCheck={false}
+            onBlur={onEndEdit}
+            onChange={(e) => {
+              onBeginEdit();
+              onChange({ poster: e.target.value } as Partial<Item>);
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
+
       {item.type === "embed" && (
         <label className="field field-row">
           <span>Thumbnail only (private)</span>
@@ -298,6 +456,7 @@ export function Inspector({
             onChange={(e) => {
               onBeginEdit();
               onChange({ still: e.target.checked || undefined } as Partial<Item>);
+              onEndEdit();
             }}
           />
         </label>
@@ -316,6 +475,7 @@ export function Inspector({
                   onClick={() => {
                     onBeginEdit();
                     onChange({ size: s } as Partial<Item>);
+                    onEndEdit();
                   }}
                 >
                   {s.toUpperCase()}
@@ -331,6 +491,7 @@ export function Inspector({
               onChange={(e) => {
                 onBeginEdit();
                 onChange({ muted: e.target.checked } as Partial<Item>);
+                onEndEdit();
               }}
             />
           </label>
@@ -338,11 +499,113 @@ export function Inspector({
       )}
 
       <div className="inspector-actions">
-        {item.type === "embed" && (
+        {canPreset && (
           <button type="button" onClick={onInteract}>
             Open
           </button>
         )}
+        <button type="button" className="danger" onClick={onDelete}>
+          Delete
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function MultiInspector({
+  count,
+  onAlign,
+  onTidyRow,
+  onWrapSection,
+  onDuplicate,
+  onDelete,
+}: {
+  count: number;
+  onAlign: (kind: AlignKind) => void;
+  onTidyRow: () => void;
+  onWrapSection: () => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <div className="inspector material">
+      <div className="inspector-head">
+        <span>{count} selected</span>
+      </div>
+
+      <div className="field">
+        <span>Align</span>
+        <div className="align-grid">
+          <Tip label="Align left">
+            <button type="button" aria-label="Align left" onClick={() => onAlign("left")}>
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+                <path d="M2.5 2v12" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                <rect x="4.5" y="4" width="8.5" height="3" rx="1" fill="currentColor" />
+                <rect x="4.5" y="9" width="5.5" height="3" rx="1" fill="currentColor" />
+              </svg>
+            </button>
+          </Tip>
+          <Tip label="Align horizontal center">
+            <button type="button" aria-label="Align horizontal center" onClick={() => onAlign("centerX")}>
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+                <path d="M8 2v12" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                <rect x="3" y="4" width="10" height="3" rx="1" fill="currentColor" />
+                <rect x="5" y="9" width="6" height="3" rx="1" fill="currentColor" />
+              </svg>
+            </button>
+          </Tip>
+          <Tip label="Align right">
+            <button type="button" aria-label="Align right" onClick={() => onAlign("right")}>
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+                <path d="M13.5 2v12" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                <rect x="3" y="4" width="8.5" height="3" rx="1" fill="currentColor" />
+                <rect x="6" y="9" width="5.5" height="3" rx="1" fill="currentColor" />
+              </svg>
+            </button>
+          </Tip>
+          <Tip label="Align top">
+            <button type="button" aria-label="Align top" onClick={() => onAlign("top")}>
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+                <path d="M2 2.5h12" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                <rect x="4" y="4.5" width="3" height="8.5" rx="1" fill="currentColor" />
+                <rect x="9" y="4.5" width="3" height="5.5" rx="1" fill="currentColor" />
+              </svg>
+            </button>
+          </Tip>
+          <Tip label="Align vertical center">
+            <button type="button" aria-label="Align vertical center" onClick={() => onAlign("centerY")}>
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+                <path d="M2 8h12" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                <rect x="4" y="3" width="3" height="10" rx="1" fill="currentColor" />
+                <rect x="9" y="5" width="3" height="6" rx="1" fill="currentColor" />
+              </svg>
+            </button>
+          </Tip>
+          <Tip label="Align bottom">
+            <button type="button" aria-label="Align bottom" onClick={() => onAlign("bottom")}>
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+                <path d="M2 13.5h12" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                <rect x="4" y="3" width="3" height="8.5" rx="1" fill="currentColor" />
+                <rect x="9" y="6" width="3" height="5.5" rx="1" fill="currentColor" />
+              </svg>
+            </button>
+          </Tip>
+        </div>
+      </div>
+
+      <div className="inspector-actions">
+        <button type="button" onClick={onTidyRow}>
+          Tidy row
+        </button>
+        <button type="button" onClick={onWrapSection}>
+          Wrap section
+        </button>
+      </div>
+
+      <div className="inspector-actions">
+        <button type="button" onClick={onDuplicate}>
+          Duplicate
+        </button>
         <button type="button" className="danger" onClick={onDelete}>
           Delete
         </button>

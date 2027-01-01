@@ -2,6 +2,7 @@
 
 import { forwardRef, memo, useLayoutEffect, useRef } from "react";
 import clsx from "clsx";
+import type { Guide } from "./geometry";
 import type { Camera, Handle, Item, LabelItem, Rect } from "./types";
 
 const HANDLES: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
@@ -20,6 +21,7 @@ type Props = {
   editable: boolean;
   marquee: Rect | null;
   draft: Rect | null;
+  guides: Guide[];
   editingText: string | null;
   onTextCommit: (id: string, text: string) => void;
 };
@@ -32,7 +34,7 @@ type Props = {
  * each frame, so panning and zooming never re-render React.
  */
 export const Overlay = memo(
-  forwardRef<HTMLDivElement, Props>(function Overlay({ items, selected, hovered, activeId, editable, marquee, draft, editingText, onTextCommit }, ref) {
+  forwardRef<HTMLDivElement, Props>(function Overlay({ items, selected, hovered, activeId, editable, marquee, draft, guides, editingText, onTextCommit }, ref) {
     const byId = new Map(items.map((i) => [i.id, i]));
     const sel = selected.map((id) => byId.get(id)).filter((i): i is Item => !!i && i.type !== "label");
     const hovItem = hovered && hovered !== activeId ? byId.get(hovered) : undefined;
@@ -99,6 +101,14 @@ export const Overlay = memo(
           ))}
         {editable && sel.length > 1 && <Box r={groupRect(sel)} className="group-outline" />}
         {marquee && <Box r={marquee} className="marquee" />}
+        {guides.map((g) => (
+          <div
+            key={g.axis}
+            className={`snap-guide snap-guide-${g.axis}`}
+            data-wr={g.axis === "x" ? `${g.pos},${g.from},0,${g.to - g.from}` : `${g.from},${g.pos},${g.to - g.from},0`}
+            data-k={g.axis === "x" ? "gx" : "gy"}
+          />
+        ))}
         {draft && <Box r={draft} className="section-draft" />}
       </div>
     );
@@ -210,6 +220,12 @@ export function syncOverlay(root: HTMLElement | null, cam: Camera) {
       const pw = Number(el.dataset.pw);
       const compact = pw ? pw * cam.z < NOTE_OPEN_WIDTH : cam.z < 0.25;
       if (el.classList.contains("is-compact") !== compact) el.classList.toggle("is-compact", compact);
+    } else if (k === "gx") {
+      s.transform = `translate3d(${Math.round(x)}px, ${y}px, 0)`;
+      s.height = `${Math.max(1, h)}px`;
+    } else if (k === "gy") {
+      s.transform = `translate3d(${x}px, ${Math.round(y)}px, 0)`;
+      s.width = `${Math.max(1, w)}px`;
     } else if (k === "rect") {
       s.transform = `translate3d(${x}px, ${y}px, 0)`;
       s.width = `${w}px`;

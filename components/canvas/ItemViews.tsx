@@ -79,6 +79,8 @@ function EmbedView({ item, active, live, allowEmbeds, openZoom, onReady }: Embed
     };
   }, [wanted, mounted]);
 
+  useEffect(() => setLoaded(false), [item.url]);
+
   // Unload a few seconds after leaving, so nothing keeps burning CPU as a thumbnail
   // and a quick return doesn't reload.
   useEffect(() => {

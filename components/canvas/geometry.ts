@@ -79,6 +79,122 @@ export const paintOrder = (items: Item[]) => {
   return [...sections, ...items.filter((i) => i.type !== "section")];
 };
 
+export type Guide = {
+  axis: "x" | "y";
+  pos: number;
+  from: number;
+  to: number;
+};
+
+/**
+ * Snap a moving bounding box against sibling edges and centers.
+ * Returns the snapped delta and alignment guide segments in world coords.
+ */
+export function snapMove(
+  moving: Rect,
+  dx: number,
+  dy: number,
+  others: Rect[],
+  threshold: number,
+): { dx: number; dy: number; guides: Guide[] } {
+  const m = { x: moving.x + dx, y: moving.y + dy, w: moving.w, h: moving.h };
+  const mxs = [m.x, m.x + m.w / 2, m.x + m.w];
+  const mys = [m.y, m.y + m.h / 2, m.y + m.h];
+
+  let bestX = threshold + 1;
+  let adjX = 0;
+  let guideX: Guide | null = null;
+
+  let bestY = threshold + 1;
+  let adjY = 0;
+  let guideY: Guide | null = null;
+
+  for (const o of others) {
+    const oxs = [o.x, o.x + o.w / 2, o.x + o.w];
+    const oys = [o.y, o.y + o.h / 2, o.y + o.h];
+
+    for (const mx of mxs) {
+      for (const ox of oxs) {
+        const dist = Math.abs(ox - mx);
+        if (dist < bestX && dist <= threshold) {
+          bestX = dist;
+          adjX = ox - mx;
+          guideX = {
+            axis: "x",
+            pos: ox,
+            from: Math.min(m.y, o.y),
+            to: Math.max(m.y + m.h, o.y + o.h),
+          };
+        }
+      }
+    }
+
+    for (const my of mys) {
+      for (const oy of oys) {
+        const dist = Math.abs(oy - my);
+        if (dist < bestY && dist <= threshold) {
+          bestY = dist;
+          adjY = oy - my;
+          guideY = {
+            axis: "y",
+            pos: oy,
+            from: Math.min(m.x, o.x),
+            to: Math.max(m.x + m.w, o.x + o.w),
+          };
+        }
+      }
+    }
+  }
+
+  const guides: Guide[] = [];
+  const finalX = dx + adjX;
+  const finalY = dy + adjY;
+  if (guideX) {
+    guides.push({
+      ...guideX,
+      from: Math.min(moving.y + finalY, guideX.from),
+      to: Math.max(moving.y + finalY + moving.h, guideX.to),
+    });
+  }
+  if (guideY) {
+    guides.push({
+      ...guideY,
+      from: Math.min(moving.x + finalX, guideY.from),
+      to: Math.max(moving.x + finalX + moving.w, guideY.to),
+    });
+  }
+  return { dx: finalX, dy: finalY, guides };
+}
+
+/** Snap an active resize edge (x or y) against sibling edges/centers. */
+export function snapEdge(
+  value: number,
+  axis: "x" | "y",
+  spanFrom: number,
+  spanTo: number,
+  others: Rect[],
+  threshold: number,
+): { value: number; guide: Guide | null } {
+  let best = threshold + 1;
+  let snapped = value;
+  let guide: Guide | null = null;
+  for (const o of others) {
+    const targets = axis === "x" ? [o.x, o.x + o.w / 2, o.x + o.w] : [o.y, o.y + o.h / 2, o.y + o.h];
+    for (const t of targets) {
+      const dist = Math.abs(t - value);
+      if (dist < best && dist <= threshold) {
+        best = dist;
+        snapped = t;
+        guide =
+          axis === "x"
+            ? { axis: "x", pos: t, from: Math.min(spanFrom, o.y), to: Math.max(spanTo, o.y + o.h) }
+            : { axis: "y", pos: t, from: Math.min(spanFrom, o.x), to: Math.max(spanTo, o.x + o.w) };
+      }
+    }
+  }
+  return { value: snapped, guide };
+}
+
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
 export const detectType = (src: string): "video" | "image" | "embed" => {

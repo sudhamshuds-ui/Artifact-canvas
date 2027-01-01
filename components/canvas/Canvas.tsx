@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { animate, type AnimationPlaybackControls } from "motion";
 import clsx from "clsx";
-import { FocusBar, Inspector, TipProvider, Toolbar, ZoomChip } from "./Chrome";
+import { FocusBar, Inspector, JumpMenu, MultiInspector, TipProvider, Toolbar, ZoomChip, type AlignKind } from "./Chrome";
 import {
   boundsOf,
   childrenOf,
@@ -14,10 +14,13 @@ import {
   contains,
   normalizeRect,
   paintOrder,
+  snapEdge,
+  snapMove,
   titleFromSrc,
   toWorld,
   uid,
   zoomAt,
+  type Guide,
 } from "./geometry";
 import { ItemView } from "./ItemViews";
 import { Overlay, syncOverlay } from "./Overlay";
@@ -25,14 +28,25 @@ import { isMedia, type Camera, type CanvasDoc, type Handle, type Item, type Labe
 
 type Gesture =
   | { kind: "pan"; sx: number; sy: number; cam: Camera; clickId?: string; moved: boolean; samples: { x: number; y: number; t: number }[] }
-  | { kind: "move"; sx: number; sy: number; orig: Map<string, { x: number; y: number }>; before: Item[]; moved: boolean; clickId: string }
-  | { kind: "resize"; sx: number; sy: number; handle: Handle; orig: Item; before: Item[] }
+  | {
+      kind: "move";
+      sx: number;
+      sy: number;
+      orig: Map<string, { x: number; y: number }>;
+      movingRect: Rect;
+      others: Rect[];
+      before: Item[];
+      moved: boolean;
+      clickId: string;
+    }
+  | { kind: "resize"; sx: number; sy: number; handle: Handle; orig: Item; others: Rect[]; before: Item[] }
   | { kind: "marquee"; start: { x: number; y: number }; base: string[] }
   | { kind: "section"; start: { x: number; y: number } }
   | { kind: "pinch"; dist: number; cx: number; cy: number; cam: Camera };
 
 const CLICK_SLOP = 4;
 const MIN_SIZE = 40;
+const SNAP_PX = 6;
 const DEFAULT_FRAME = { w: 1280, h: 800 };
 /** Zoom in until a prototype fills this much of the screen and it wakes up on its own. */
 const WAKE_FRACTION = 0.6;
@@ -87,10 +101,13 @@ export default function Canvas({
   // ---- state -------------------------------------------------------------
   const [items, setItemsState] = useState<Item[]>(initial.items);
   const itemsRef = useRef(items);
-  const setItems = useCallback((next: Item[] | ((prev: Item[]) => Item[])) => {
+  // Counts real edits, so measuring text on load never rewrites the layout file.
+  const [editSeq, setEditSeq] = useState(0);
+  const setItems = useCallback((next: Item[] | ((prev: Item[]) => Item[]), markDirty = true) => {
     const value = typeof next === "function" ? next(itemsRef.current) : next;
     itemsRef.current = value;
     setItemsState(value);
+    if (markDirty) setEditSeq((n) => n + 1);
   }, []);
 
   // ---- camera --------------------------------------------------------------
@@ -143,6 +160,20 @@ export default function Canvas({
 
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [ready, setReady] = useState(false);
+  const [asVisitor, setAsVisitor] = useState(false);
+  const canEdit = editable && !asVisitor;
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const [guides, setGuides] = useState<Guide[]>([]);
+  const [capturing, setCapturing] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showToast = useCallback((msg: string, ms = 2200) => {
+    setToast(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), ms);
+  }, []);
+  const inspectorDirty = useRef(false);
+  const lastNudge = useRef({ t: 0, key: "" });
   const [tool, setTool] = useState<Tool>("select");
   const [selected, setSelected] = useState<string[]>([]);
   const [hovered, setHovered] = useState<string | null>(null);
@@ -181,24 +212,36 @@ export default function Canvas({
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
 
+  useEffect(() => {
+    inspectorDirty.current = false;
+  }, [selected]);
+
   // ---- history -----------------------------------------------------------
   const remember = useCallback((before: Item[]) => {
     past.current.push(before);
     if (past.current.length > 200) past.current.shift();
     future.current = [];
   }, []);
+  const pruneSelection = useCallback((next: Item[]) => {
+    const valid = new Set(next.map((i) => i.id));
+    setSelected((sel) => sel.filter((id) => valid.has(id)));
+    setActiveId((id) => (id && valid.has(id) ? id : null));
+    inspectorDirty.current = false;
+  }, []);
   const undo = useCallback(() => {
     const prev = past.current.pop();
     if (!prev) return;
     future.current.push(itemsRef.current);
     setItems(prev);
-  }, [setItems]);
+    pruneSelection(prev);
+  }, [pruneSelection, setItems]);
   const redo = useCallback(() => {
     const next = future.current.pop();
     if (!next) return;
     past.current.push(itemsRef.current);
     setItems(next);
-  }, [setItems]);
+    pruneSelection(next);
+  }, [pruneSelection, setItems]);
 
   // ---- camera ------------------------------------------------------------
   /** Stop any camera motion: a fly-to or a momentum glide. Called on every new input. */
@@ -222,19 +265,22 @@ export default function Canvas({
       if (!el || reduceMotion()) return setCam(target);
       const vw = el.clientWidth, vh = el.clientHeight;
       const from = camRef.current;
-      // Travel the world point at the screen centre in a straight line and zoom on a
-      // log scale, so the move reads as one continuous motion.
+      // Blend world center in inverse-scale (1/z) space while zooming on a log scale,
+      // so the target glides along a straight screen line without swinging outward first.
       const c0 = toWorld(from, vw / 2, vh / 2);
       const c1 = toWorld(target, vw / 2, vh / 2);
       const lz0 = Math.log(from.z), lz1 = Math.log(target.z);
+      const inv0 = 1 / from.z, inv1 = 1 / target.z;
+      const sameZoom = Math.abs(lz1 - lz0) < 1e-4;
       flyAnim.current = animate(0, 1, {
         type: "spring",
         bounce: 0,
-        duration: 0.55,
+        duration: 0.42,
         onUpdate: (p) => {
           const z = Math.exp(lz0 + (lz1 - lz0) * p);
-          const cx = c0.x + (c1.x - c0.x) * p;
-          const cy = c0.y + (c1.y - c0.y) * p;
+          const u = sameZoom ? p : (1 / z - inv0) / (inv1 - inv0);
+          const cx = c0.x + (c1.x - c0.x) * u;
+          const cy = c0.y + (c1.y - c0.y) * u;
           setCam({ z, x: vw / 2 - cx * z, y: vh / 2 - cy * z });
         },
       });
@@ -330,9 +376,10 @@ export default function Canvas({
   /** Step through frames from left to right across the canvas. */
   const step = useCallback(
     (dir: 1 | -1) => {
-      const list = itemsRef.current.filter(isMedia).sort((a, b) => a.x + a.w / 2 - (b.x + b.w / 2));
+      const list = itemsRef.current.filter(isMedia).sort(leftToRight);
       const i = list.findIndex((it) => it.id === activeRef.current);
-      if (i >= 0 && list.length > 1) open(list[(i + dir + list.length) % list.length]);
+      if (!list.length) return;
+      open(i < 0 ? list[dir > 0 ? 0 : list.length - 1] : list[(i + dir + list.length) % list.length]);
     },
     [open],
   );
@@ -375,23 +422,21 @@ export default function Canvas({
   }, []);
 
   // ---- saving (local dev only) ---------------------------------------------
-  const firstSave = useRef(true);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   useEffect(() => {
     onChangeRef.current?.({ version: 1, items });
-    if (!editable || !persist) return;
-    if (firstSave.current) {
-      firstSave.current = false;
-      return;
-    }
+  }, [items]);
+
+  useEffect(() => {
+    if (!editable || !persist || editSeq === 0) return;
     setSaveState("saving");
     const t = setTimeout(async () => {
       try {
         const res = await fetch("/api/layout", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ version: 1, items } satisfies CanvasDoc),
+          body: JSON.stringify({ version: 1, items: itemsRef.current } satisfies CanvasDoc),
         });
         setSaveState(res.ok ? "saved" : "error");
       } catch {
@@ -399,7 +444,7 @@ export default function Canvas({
       }
     }, 500);
     return () => clearTimeout(t);
-  }, [items, editable, persist]);
+  }, [editSeq, editable, persist]);
 
   // ---- helpers -----------------------------------------------------------
   const local = (e: { clientX: number; clientY: number }) => {
@@ -412,9 +457,20 @@ export default function Canvas({
     return toWorld(camRef.current, el.clientWidth / 2, el.clientHeight / 2);
   };
 
+  /** Everything that travels with these ids: a section's contents, and a frame's pinned labels. */
+  const withCarried = (ids: Iterable<string>, all: Item[]) => {
+    const set = new Set(ids);
+    for (const id of [...set]) {
+      const s = all.find((i) => i.id === id);
+      if (s?.type === "section") childrenOf(s, all).forEach((c) => set.add(c.id));
+    }
+    for (const it of all) if (it.type === "label" && it.on && set.has(it.on)) set.add(it.id);
+    return set;
+  };
+
   const patchItem = useCallback(
-    (id: string, patch: Partial<Item>) =>
-      setItems((prev) => prev.map((it) => (it.id === id ? ({ ...it, ...patch } as Item) : it))),
+    (id: string, patch: Partial<Item>, markDirty = true) =>
+      setItems((prev) => prev.map((it) => (it.id === id ? ({ ...it, ...patch } as Item) : it)), markDirty),
     [setItems],
   );
 
@@ -438,11 +494,139 @@ export default function Canvas({
   }, [remember, setItems]);
 
   const duplicateSelected = useCallback(() => {
-    const ids = new Set(selectedRef.current);
-    if (!ids.size) return;
-    const copies = itemsRef.current.filter((i) => ids.has(i.id)).map((i) => ({ ...i, id: uid(), x: i.x + 40, y: i.y + 40 }));
-    addItems(copies);
+    if (!selectedRef.current.length) return;
+    const all = itemsRef.current;
+    const copying = withCarried(selectedRef.current, all);
+    const ids = new Map([...copying].map((id) => [id, uid()]));
+    addItems(
+      all
+        .filter((i) => copying.has(i.id))
+        .map((i) => ({
+          ...i,
+          id: ids.get(i.id)!,
+          x: i.x + 40,
+          y: i.y + 40,
+          ...(i.type === "label" && i.on ? { on: ids.get(i.on) ?? i.on } : null),
+        })),
+    );
   }, [addItems]);
+
+  const alignSelected = useCallback(
+    (kind: AlignKind) => {
+      const selIds = new Set(selectedRef.current);
+      const all = itemsRef.current;
+      const targets = all.filter((i) => selIds.has(i.id) && i.type !== "label");
+      const b = boundsOf(targets);
+      if (targets.length < 2 || !b) return;
+      const deltas = new Map<string, { dx: number; dy: number }>();
+      for (const it of targets) {
+        let dx = 0, dy = 0;
+        if (kind === "left") dx = b.x - it.x;
+        else if (kind === "centerX") dx = b.x + b.w / 2 - (it.x + it.w / 2);
+        else if (kind === "right") dx = b.x + b.w - (it.x + it.w);
+        else if (kind === "top") dy = b.y - it.y;
+        else if (kind === "centerY") dy = b.y + b.h / 2 - (it.y + it.h / 2);
+        else if (kind === "bottom") dy = b.y + b.h - (it.y + it.h);
+        deltas.set(it.id, { dx: Math.round(dx), dy: Math.round(dy) });
+        for (const c of withCarried([it.id], all)) {
+          if (!deltas.has(c)) deltas.set(c, { dx: Math.round(dx), dy: Math.round(dy) });
+        }
+      }
+      remember(all);
+      setItems((prev) =>
+        prev.map((it) => {
+          const d = deltas.get(it.id);
+          return d ? { ...it, x: it.x + d.dx, y: it.y + d.dy } : it;
+        }),
+      );
+    },
+    [remember, setItems],
+  );
+
+  const tidySelectedRow = useCallback(() => {
+    const selIds = new Set(selectedRef.current);
+    const all = itemsRef.current;
+    const targets = all.filter((i) => selIds.has(i.id) && i.type !== "label").sort((a, b) => a.x - b.x || a.y - b.y);
+    if (targets.length < 2) return;
+    const GAP = 62; // the gap used across the layout
+    const topY = Math.min(...targets.map((t) => t.y));
+    let cursorX = targets[0].x;
+    const deltas = new Map<string, { dx: number; dy: number }>();
+    for (const it of targets) {
+      const dx = Math.round(cursorX - it.x);
+      const dy = Math.round(topY - it.y);
+      deltas.set(it.id, { dx, dy });
+      for (const c of withCarried([it.id], all)) if (!deltas.has(c)) deltas.set(c, { dx, dy });
+      cursorX += it.w + GAP;
+    }
+    remember(all);
+    setItems((prev) =>
+      prev.map((it) => {
+        const d = deltas.get(it.id);
+        return d ? { ...it, x: it.x + d.dx, y: it.y + d.dy } : it;
+      }),
+    );
+  }, [remember, setItems]);
+
+  const wrapInSection = useCallback(() => {
+    const selIds = new Set(selectedRef.current);
+    const targets = itemsRef.current.filter((i) => selIds.has(i.id) && i.type !== "section");
+    const b = boundsOf(targets);
+    if (!b) return;
+    const padX = 80, padTop = 120, padBottom = 80;
+    const section: Item = {
+      id: uid(),
+      type: "section",
+      title: "Section",
+      x: Math.round(b.x - padX),
+      y: Math.round(b.y - padTop),
+      w: Math.round(b.w + padX * 2),
+      h: Math.round(b.h + padTop + padBottom),
+    };
+    addItems([section]);
+  }, [addItems]);
+
+  const copyFocusLink = useCallback(
+    (id: string) => {
+      const url = `${window.location.origin}${window.location.pathname}?focus=${encodeURIComponent(id)}`;
+      navigator.clipboard?.writeText(url).then(
+        () => showToast("Link copied"),
+        () => showToast("Couldn't copy link"),
+      );
+    },
+    [showToast],
+  );
+
+  const capturePoster = useCallback(
+    async (it: Item) => {
+      const el = viewportRef.current;
+      if (it.type !== "embed" || !it.url || !persist || !el) return;
+      // Same page size as when it's opened, so the thumbnail matches what takes over from it.
+      const z = openCamera(it, Math.max(el.clientWidth, PHONE + 1), el.clientHeight).z;
+      setCapturing(it.id);
+      showToast(`Capturing a thumbnail of ${it.title || "prototype"}…`, 15000);
+      try {
+        const res = await fetch("/api/poster", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: it.id, url: it.url, w: it.w * z, h: it.h * z }),
+        });
+        const data = (await res.json()) as { poster?: string; error?: string };
+        if (!res.ok || !data.poster) {
+          showToast(data.error || "Couldn't capture a thumbnail", 3200);
+          return;
+        }
+        remember(itemsRef.current);
+        patchItem(it.id, { poster: `${data.poster}?v=${Date.now().toString(36)}` } as Partial<Item>);
+        showToast("Thumbnail captured");
+      } catch {
+        showToast("Couldn't capture a thumbnail", 3200);
+      } finally {
+        setCapturing(null);
+      }
+    },
+    [patchItem, persist, remember, showToast],
+  );
 
   /** Create an item from a URL or a /media path, sized from the media itself when possible. */
   const addFromSource = useCallback(
@@ -502,7 +686,7 @@ export default function Canvas({
     if (editingText) (document.activeElement as HTMLElement | null)?.blur();
 
     const panning = e.button === 1 || tool === "hand" || spaceDown;
-    if (panning || !editable) {
+    if (panning || !canEdit) {
       gesture.current = {
         kind: "pan",
         sx: e.clientX,
@@ -524,11 +708,11 @@ export default function Canvas({
 
     const world = toWorld(camRef.current, p.x, p.y);
 
-    if (handleEl && editable) {
+    if (handleEl && canEdit) {
       const hid = handleEl.dataset.handleFor!;
       const orig = itemsRef.current.find((i) => i.id === hid);
       if (!orig) return;
-      gesture.current = { kind: "resize", sx: e.clientX, sy: e.clientY, handle: handleEl.dataset.handle as Handle, orig, before: itemsRef.current };
+      gesture.current = { kind: "resize", sx: e.clientX, sy: e.clientY, handle: handleEl.dataset.handle as Handle, orig, others: snapTargets(itemsRef.current, new Set([hid])), before: itemsRef.current };
       vp.setPointerCapture(e.pointerId);
       setDragging(true);
       return;
@@ -589,16 +773,13 @@ export default function Canvas({
 
       // Sections carry the items that sit inside them.
       const all = itemsRef.current;
-      const moving = new Set(sel);
-      for (const sid of sel) {
-        const s = all.find((i) => i.id === sid);
-        if (s?.type === "section") childrenOf(s, all).forEach((c) => moving.add(c.id));
-      }
-      // And frames carry the labels pinned to them.
-      for (const it of all) if (it.type === "label" && it.on && moving.has(it.on)) moving.add(it.id);
+      const moving = withCarried(sel, all);
       const orig = new Map<string, { x: number; y: number }>();
       for (const it of all) if (moving.has(it.id)) orig.set(it.id, { x: it.x, y: it.y });
-      gesture.current = { kind: "move", sx: e.clientX, sy: e.clientY, orig, before: all, moved: false, clickId: id };
+      const movingRect = boundsOf(all.filter((i) => moving.has(i.id) && i.type !== "label")) ?? item;
+      // Labels sit anywhere on a frame, so they don't snap.
+      const others = item.type === "label" ? [] : snapTargets(all, moving);
+      gesture.current = { kind: "move", sx: e.clientX, sy: e.clientY, orig, movingRect, others, before: all, moved: false, clickId: id };
       vp.setPointerCapture(e.pointerId);
       setDragging(true);
       return;
@@ -649,9 +830,17 @@ export default function Canvas({
         return;
       }
       case "move": {
-        const dx = (e.clientX - g.sx) / z, dy = (e.clientY - g.sy) / z;
+        let dx = (e.clientX - g.sx) / z, dy = (e.clientY - g.sy) / z;
         if (!g.moved && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < CLICK_SLOP) return;
         g.moved = true;
+        if (!e.altKey && g.others.length) {
+          const snapped = snapMove(g.movingRect, dx, dy, g.others, SNAP_PX / z);
+          dx = snapped.dx;
+          dy = snapped.dy;
+          setGuides(snapped.guides);
+        } else {
+          setGuides((prev) => (prev.length ? [] : prev));
+        }
         setItems((prev) =>
           prev.map((it) => {
             const o = g.orig.get(it.id);
@@ -671,15 +860,39 @@ export default function Canvas({
         if (hd.includes("n")) { h = o.h - dy; y = o.y + dy; }
         // Shift keeps proportions on corner handles. Images keep them by default.
         const keepRatio = hd.length === 2 && (e.shiftKey !== (o.type === "image"));
+        const nextGuides: Guide[] = [];
         if (keepRatio) {
-          const ratio = o.w / o.h;
+          const ratio = o.w / Math.max(1, o.h);
           if (Math.abs(dx) > Math.abs(dy)) h = w / ratio;
           else w = h * ratio;
+          if (w < MIN_SIZE) { w = MIN_SIZE; h = w / ratio; }
+          if (h < MIN_SIZE) { h = MIN_SIZE; w = h * ratio; }
           if (hd.includes("w")) x = o.x + o.w - w;
           if (hd.includes("n")) y = o.y + o.h - h;
+        } else {
+          if (!e.altKey && g.others.length) {
+            const thresh = SNAP_PX / z;
+            if (hd.includes("e")) {
+              const s = snapEdge(x + w, "x", y, y + h, g.others, thresh);
+              if (s.guide) { w = s.value - x; nextGuides.push(s.guide); }
+            } else if (hd.includes("w")) {
+              const s = snapEdge(x, "x", y, y + h, g.others, thresh);
+              if (s.guide) { w = o.x + o.w - s.value; x = s.value; nextGuides.push(s.guide); }
+            }
+            if (o.type !== "text") {
+              if (hd.includes("s")) {
+                const s = snapEdge(y + h, "y", x, x + w, g.others, thresh);
+                if (s.guide) { h = s.value - y; nextGuides.push(s.guide); }
+              } else if (hd.includes("n")) {
+                const s = snapEdge(y, "y", x, x + w, g.others, thresh);
+                if (s.guide) { h = o.y + o.h - s.value; y = s.value; nextGuides.push(s.guide); }
+              }
+            }
+          }
+          if (w < MIN_SIZE) { if (hd.includes("w")) x -= MIN_SIZE - w; w = MIN_SIZE; }
+          if (o.type !== "text" && h < MIN_SIZE) { if (hd.includes("n")) y -= MIN_SIZE - h; h = MIN_SIZE; }
         }
-        if (w < MIN_SIZE) { if (hd.includes("w")) x -= MIN_SIZE - w; w = MIN_SIZE; }
-        if (o.type !== "text" && h < MIN_SIZE) { if (hd.includes("n")) y -= MIN_SIZE - h; h = MIN_SIZE; }
+        setGuides((prev) => (nextGuides.length || prev.length ? nextGuides : prev));
         const patch = o.type === "text" ? { x, w } : { x, y, w, h };
         patchItem(o.id, Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, Math.round(v)])) as Partial<Item>);
         return;
@@ -706,11 +919,28 @@ export default function Canvas({
     pointers.current.delete(e.pointerId);
     const g = gesture.current;
     if (g?.kind === "pinch") {
-      if (pointers.current.size < 2) gesture.current = null;
+      if (pointers.current.size === 1) {
+        // Seamlessly continue panning with the remaining finger instead of stalling.
+        const [rem] = [...pointers.current.values()];
+        const r = vpRect.current;
+        const sx = rem.x + r.left, sy = rem.y + r.top;
+        gesture.current = {
+          kind: "pan",
+          sx,
+          sy,
+          cam: camRef.current,
+          moved: true,
+          samples: [{ x: sx, y: sy, t: e.timeStamp }],
+        };
+      } else if (pointers.current.size < 2) {
+        gesture.current = null;
+        setDragging(false);
+      }
       return;
     }
     gesture.current = null;
     setDragging(false);
+    setGuides((prev) => (prev.length ? [] : prev));
     if (!g) return;
 
     switch (g.kind) {
@@ -849,7 +1079,18 @@ export default function Canvas({
         return;
       }
 
-      if (!editable || activeId) return;
+      if (mod && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setJumpOpen((o) => !o);
+        return;
+      }
+      if (!mod && (e.key === "[" || e.key === "]")) return step(e.key === "[" ? -1 : 1);
+      if (!canEdit || activeId) return;
+      if (e.shiftKey && e.code === "Digit2") {
+        const b = boundsOf(itemsRef.current.filter((i) => selectedRef.current.includes(i.id)));
+        if (b && el) setCam(fitCamera(b, el.clientWidth, el.clientHeight, { padding: 72, maxZoom: 2 }));
+        return;
+      }
       if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();
         e.shiftKey ? redo() : undo();
@@ -878,9 +1119,12 @@ export default function Canvas({
         const step = e.shiftKey ? 10 : 1;
         const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
         const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
-        const ids = new Set(selectedRef.current);
-        for (const it of itemsRef.current) if (it.type === "label" && it.on && ids.has(it.on)) ids.add(it.id);
-        remember(itemsRef.current);
+        const all = itemsRef.current;
+        const ids = withCarried(selectedRef.current, all);
+        // A run of nudges is one undo step.
+        const now = performance.now(), key = selectedRef.current.join();
+        if (now - lastNudge.current.t > 600 || lastNudge.current.key !== key) remember(all);
+        lastNudge.current = { t: now, key };
         setItems((prev) => prev.map((it) => (ids.has(it.id) ? { ...it, x: it.x + dx, y: it.y + dy } : it)));
         return;
       }
@@ -895,17 +1139,20 @@ export default function Canvas({
     const up = (e: KeyboardEvent) => {
       if (e.code === "Space") setSpaceDown(false);
     };
+    const blur = () => setSpaceDown(false);
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
     return () => {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", blur);
     };
-  }, [activeId, editable, fitAll, resetZoom, setCam, undo, redo, duplicateSelected, deleteSelected, remember, setItems, open, close, leave, step, fullscreen]);
+  }, [activeId, canEdit, fitAll, resetZoom, setCam, undo, redo, duplicateSelected, deleteSelected, remember, setItems, open, close, leave, step, fullscreen]);
 
   // ---- paste a URL / drop a file (editing only) ---------------------------
   useEffect(() => {
-    if (!editable) return;
+    if (!canEdit) return;
     const onPaste = (e: ClipboardEvent) => {
       const t = e.target;
       if (t instanceof HTMLElement && (t.isContentEditable || t.tagName === "INPUT")) return;
@@ -917,22 +1164,26 @@ export default function Canvas({
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [editable, addFromSource]);
+  }, [canEdit, addFromSource]);
 
   const onDrop = async (e: React.DragEvent) => {
-    if (!editable) return;
+    if (!canEdit) return;
     e.preventDefault();
     const files = [...e.dataTransfer.files];
     const p = local(e);
     const world = toWorld(camRef.current, p.x, p.y);
     for (const [i, file] of files.entries()) {
-      const src = await uploadFile(file);
-      if (!src) continue;
+      const src = await uploadFile(file).catch(() => null);
+      if (!src) {
+        showToast(`Couldn't add ${file.name}. Use MP4, WebM, GIF, PNG, JPG or WebP`, 3200);
+        continue;
+      }
       // An image dropped on a prototype becomes its thumbnail.
       const under = frameAt(itemsRef.current, world);
       if (under?.type === "embed" && file.type.startsWith("image/")) {
         remember(itemsRef.current);
         patchItem(under.id, { poster: src });
+        showToast("Thumbnail updated");
         continue;
       }
       await addFromSource(src, { x: world.x + i * 40, y: world.y + i * 40 });
@@ -958,7 +1209,7 @@ export default function Canvas({
     [patchItem, remember, setItems],
   );
 
-  const onMeasure = useCallback((id: string, h: number) => patchItem(id, { h }), [patchItem]);
+  const onMeasure = useCallback((id: string, h: number) => patchItem(id, { h }, false), [patchItem]);
   const registerToggle = useCallback((id: string, fn: (() => void) | null) => {
     if (fn) toggles.current.set(id, fn);
     else toggles.current.delete(id);
@@ -987,7 +1238,6 @@ export default function Canvas({
   }, [cam, items]);
 
   const single = selected.length === 1 ? items.find((i) => i.id === selected[0]) : undefined;
-  const inspectorSnap = useRef<Item[] | null>(null);
 
   const cursor =
     dragging && (gesture.current?.kind === "pan" || tool === "hand" || spaceDown)
@@ -1002,7 +1252,7 @@ export default function Canvas({
 
   return (
     <TipProvider>
-    <div className={clsx("canvas", editable ? "is-editable" : "is-view", ready && "is-ready", activeId && "is-open")}>
+    <div className={clsx("canvas", canEdit ? "is-editable" : "is-view", ready && "is-ready", activeId && "is-open")}>
       <div
         ref={viewportRef}
         className={clsx("viewport", dragging && "is-dragging", (tool !== "select" || spaceDown) && "is-tool")}
@@ -1012,7 +1262,7 @@ export default function Canvas({
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
         onPointerLeave={() => setHovered(null)}
-        onDragOver={(e) => editable && e.preventDefault()}
+        onDragOver={(e) => canEdit && e.preventDefault()}
         onDrop={onDrop}
         // Tabbing to an off-screen frame makes the browser scroll this box. The camera does that job.
         onScroll={(e) => e.currentTarget.scrollTo(0, 0)}
@@ -1026,7 +1276,7 @@ export default function Canvas({
             <ItemView
               key={it.id}
               item={it === active && size.w <= PHONE ? reshape(it, size.w, size.h) : it}
-              editable={editable}
+              editable={canEdit}
               active={activeId === it.id}
               live={awakeId === it.id}
               openZoom={size.w ? openCamera(it, size.w, size.h).z : 1}
@@ -1044,27 +1294,59 @@ export default function Canvas({
         <Overlay
           ref={overlayRef}
           items={ordered}
-          selected={editable ? selected : []}
+          selected={canEdit ? selected : []}
           hovered={hovered}
           activeId={activeId}
-          editable={editable}
+          editable={canEdit}
           marquee={marquee}
           draft={draft}
+          guides={guides}
           editingText={editingText}
           onTextCommit={onTextCommit}
         />
       </div>
 
       <header className={clsx("brand", titleCovered && "is-covered")}>
-        <h1 className="brand-name">Playground</h1>
+        <JumpMenu
+          items={items.filter(isMedia).sort(leftToRight)}
+          open={jumpOpen}
+          setOpen={setJumpOpen}
+          onJump={(id) => {
+            const it = itemsRef.current.find((i) => i.id === id);
+            if (it) open(it);
+          }}
+          onOverview={() => {
+            leave();
+            fitAll();
+          }}
+        />
         {editable && persist && (
+          <div className="dev-switch" role="group" aria-label="Canvas mode">
+            {(["Edit", "View"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={asVisitor === (m === "View")}
+                className={asVisitor === (m === "View") ? "is-on" : undefined}
+                onClick={() => {
+                  setAsVisitor(m === "View");
+                  setSelected([]);
+                  setTool("select");
+                }}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+        )}
+        {canEdit && persist && (
           <span className={`status status-${saveState}`}>
             {saveState === "saving" ? "Saving…" : saveState === "error" ? "Couldn't save" : "Saved"}
           </span>
         )}
       </header>
 
-      {editable && !active && <Toolbar tool={tool} setTool={setTool} onAdd={(src) => addFromSource(src)} />}
+      {canEdit && !active && <Toolbar tool={tool} setTool={setTool} onAdd={(src) => addFromSource(src)} />}
 
       {active && isMedia(active) && (
         <FocusBar
@@ -1079,19 +1361,40 @@ export default function Canvas({
         />
       )}
 
-      {editable && single && !active && !editingText && (
-        <Inspector
-          item={single}
-          onBeginEdit={() => {
-            if (inspectorSnap.current !== itemsRef.current) {
+      {canEdit && !active && !editingText && (single || selected.length > 1) &&
+        (single ? (
+          <Inspector
+            item={single}
+            capturingPoster={capturing === single.id}
+            onBeginEdit={() => {
+              if (inspectorDirty.current) return;
               remember(itemsRef.current);
-              inspectorSnap.current = itemsRef.current;
-            }
-          }}
-          onChange={(patch) => patchItem(single.id, patch)}
-          onDelete={deleteSelected}
-          onInteract={() => open(single)}
-        />
+              inspectorDirty.current = true;
+            }}
+            onEndEdit={() => {
+              inspectorDirty.current = false;
+            }}
+            onChange={(patch) => patchItem(single.id, patch)}
+            onDelete={deleteSelected}
+            onInteract={() => open(single)}
+            onCopyLink={() => copyFocusLink(single.id)}
+            onCapturePoster={persist && single.type === "embed" ? () => capturePoster(single) : undefined}
+          />
+        ) : (
+          <MultiInspector
+            count={selected.length}
+            onAlign={alignSelected}
+            onTidyRow={tidySelectedRow}
+            onWrapSection={wrapInSection}
+            onDuplicate={duplicateSelected}
+            onDelete={deleteSelected}
+          />
+        ))}
+
+      {toast && (
+        <div className="canvas-toast" role="status">
+          {toast}
+        </div>
       )}
 
       <ZoomChip
@@ -1106,6 +1409,11 @@ export default function Canvas({
     </TipProvider>
   );
 }
+
+const leftToRight = (a: Rect, b: Rect) => a.x + a.w / 2 - (b.x + b.w / 2);
+
+/** What a moving or resizing item can snap to. */
+const snapTargets = (items: Item[], except: Set<string>) => items.filter((i) => i.type !== "label" && !except.has(i.id));
 
 /** The topmost frame under a world point. */
 const frameAt = (items: Item[], p: { x: number; y: number }) =>
