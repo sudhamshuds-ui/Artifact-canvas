@@ -1,18 +1,18 @@
+/* Neutral grey, like a studio wall: the work brings all the colour. */
 :root {
-  --bg: #f5f4f1;
-  --dot: rgba(20, 18, 12, 0.09);
-  --ink: #1b1a18;
-  --ink-2: #6f6c66;
-  --ink-3: #a3a09a;
+  --bg: #e5e5e5;
+  --ink: #171717;
+  --ink-2: #5c5c5c;
+  --ink-3: #8f8f8f;
   --surface: #ffffff;
-  --section: rgba(255, 255, 255, 0.55);
-  --hairline: rgba(20, 18, 12, 0.07);
+  --fill: rgba(0, 0, 0, 0.05);
+  --fill-2: rgba(0, 0, 0, 0.09);
+  --section: rgba(255, 255, 255, 0.35);
   --accent: #0d99ff;
   --accent-soft: rgba(13, 153, 255, 0.08);
 
-  --shadow-frame: 0 0 0 1px rgba(20, 18, 12, 0.05), 0 1px 2px rgba(20, 18, 12, 0.04), 0 12px 32px -8px rgba(20, 18, 12, 0.08);
-  --shadow-float: 0 0 0 0.5px rgba(20, 18, 12, 0.1), 0 1px 2px rgba(20, 18, 12, 0.05), 0 10px 30px -8px rgba(20, 18, 12, 0.16);
-  --shadow-float-lg: 0 0 0 0.5px rgba(20, 18, 12, 0.1), 0 2px 6px rgba(20, 18, 12, 0.05), 0 24px 56px -12px rgba(20, 18, 12, 0.22);
+  --shadow-float: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px -8px rgba(0, 0, 0, 0.16);
+  --shadow-float-lg: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.05), 0 24px 56px -12px rgba(0, 0, 0, 0.22);
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -65,14 +65,6 @@ button {
   background-color: var(--bg);
 }
 
-.grid {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  will-change: transform, opacity;
-  background-image: radial-gradient(circle at 1px 1px, var(--dot) 1px, transparent 0);
-}
-
 .world {
   position: absolute;
   top: 0;
@@ -96,18 +88,35 @@ button {
 
 .section {
   background: var(--section);
-  border-radius: 28px;
-  box-shadow: inset 0 0 0 1px var(--hairline);
 }
 
 /* ---------- frames ---------- */
 
 .frame {
-  border-radius: 14px;
   background: var(--surface);
-  box-shadow: var(--shadow-frame);
   overflow: hidden;
   isolation: isolate;
+  transition: opacity 260ms var(--ease-out);
+  animation: arrive 500ms var(--ease-out) backwards;
+}
+.world > :nth-child(2) { animation-delay: 50ms; }
+.world > :nth-child(3) { animation-delay: 90ms; }
+.world > :nth-child(4) { animation-delay: 120ms; }
+.world > :nth-child(n + 5) { animation-delay: 145ms; }
+@keyframes arrive {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+
+/* One frame open: the rest steps back but stays in place, so you know where you are. */
+.is-open .item:not(.is-active) {
+  opacity: 0.16;
+}
+.item.text,
+.item.section {
+  transition: opacity 260ms var(--ease-out);
 }
 
 .frame iframe,
@@ -127,40 +136,26 @@ button {
   object-fit: cover;
 }
 
+/* Laid out at its on-screen size when open, then scaled into the world (see openZoom). */
 .embed iframe {
+  inset: 0 auto auto 0;
+  transform-origin: 0 0;
   background: var(--surface);
   opacity: 0;
-  transition: opacity 300ms var(--ease-out);
+  transition: opacity 350ms var(--ease-out);
 }
 .embed iframe.is-loaded {
   opacity: 1;
 }
-
-/* Loading sheen: a gradient moved with transform, so it never repaints. */
-.frame-loading {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  z-index: 1;
-  pointer-events: none;
+.frame:fullscreen iframe {
+  width: 100% !important;
+  height: 100% !important;
+  transform: none !important;
 }
-.frame-loading::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.7) 50%, transparent 70%);
-  animation: sheen 1.4s linear infinite;
-}
-@keyframes sheen {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(100%);
-  }
+.frame:fullscreen .poster {
+  object-fit: contain;
 }
 
-/* Shown until a prototype is big enough on screen to run live. */
 .embed-placeholder {
   position: absolute;
   inset: 0;
@@ -168,88 +163,32 @@ button {
   place-content: center;
   justify-items: center;
   gap: 18px;
-  background: linear-gradient(160deg, #fbfaf8, #efede8);
+}
+.embed-placeholder-title {
+  font-size: 72px;
+  font-weight: 500;
+  letter-spacing: -0.035em;
+}
+.embed-placeholder-host {
+  font-size: 28px;
+  color: var(--ink-3);
 }
 
-.embed.is-active {
-  box-shadow: 0 0 0 calc(2px * var(--iz)) var(--accent), var(--shadow-frame);
-}
-
-/* The shield sits over an inactive prototype so the canvas keeps the pointer. */
+/* The shield sits over a resting prototype so the canvas keeps the pointer. */
 .shield {
   position: absolute;
   inset: 0;
   z-index: 2;
+  outline: none;
+}
+.shield:focus-visible {
+  box-shadow: inset 0 0 0 calc(3px * var(--iz)) var(--accent);
 }
 .is-view .shield {
-  cursor: pointer;
+  cursor: zoom-in;
 }
-.shield .hint {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  translate: -50% -50%;
-  scale: var(--iz);
-  padding: 7px 12px;
-  border-radius: 999px;
-  background: rgba(27, 26, 24, 0.86);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  opacity: 0;
-  transition: opacity 160ms ease;
-  pointer-events: none;
-  backdrop-filter: blur(8px);
-}
-@media (hover: hover) and (pointer: fine) {
-  .is-view .shield:hover .hint {
-    opacity: 1;
-  }
-}
-
-/* Link card shown where live embeds aren't allowed. */
-.embed-card {
-  background: linear-gradient(160deg, #fbfaf8, #efede8);
-}
-.embed-card-body {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 18px;
-  text-align: center;
-}
-.embed-card-title {
-  font-size: 72px;
-  font-weight: 500;
-  letter-spacing: -0.035em;
-  color: var(--ink);
-}
-.embed-card-host {
-  font-family: var(--font-mono);
-  font-size: 26px;
-  color: var(--ink-3);
-}
-.embed-card-open {
-  margin-top: 18px;
-  padding: 20px 34px;
-  border-radius: 999px;
-  background: var(--ink);
-  color: #fff;
-  font-size: 26px;
-  font-weight: 500;
-  text-decoration: none;
-  transition: transform 120ms var(--ease-out), opacity 150ms ease;
-}
-@media (hover: hover) and (pointer: fine) {
-  .embed-card-open:hover {
-    opacity: 0.88;
-  }
-}
-.embed-card-open:active {
-  transform: scale(0.97);
+.is-open .is-active .shield {
+  cursor: default;
 }
 
 /* ---------- video ---------- */
@@ -284,7 +223,7 @@ button {
   height: 30px;
   border: 0;
   border-radius: 999px;
-  background: rgba(27, 26, 24, 0.72);
+  background: rgba(23, 23, 23, 0.72);
   color: #fff;
   cursor: pointer;
   backdrop-filter: blur(8px);
@@ -292,7 +231,7 @@ button {
 }
 @media (hover: hover) and (pointer: fine) {
   .video-controls button:hover {
-    background: rgba(27, 26, 24, 0.88);
+    background: rgba(23, 23, 23, 0.88);
   }
 }
 .video-controls button:active {
@@ -356,88 +295,126 @@ button {
   contain: layout style;
 }
 
+/* Section titles */
 .label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 26px;
-  margin-top: -30px;
-  padding-left: 2px;
-  font-size: 12.5px;
-  line-height: 1;
+  height: 30px;
+  margin-top: -34px;
+  font-size: 13px;
+  line-height: 30px;
   color: var(--ink-2);
   white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
   pointer-events: auto;
   cursor: default;
 }
-.is-view .label {
-  cursor: pointer;
+.label.is-selected {
+  color: var(--accent);
 }
-.label-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
+
+/* Name of the frame under the pointer, tucked into its bottom-left corner. */
+.name-tag {
+  width: max-content;
+}
+.name-tag-pill {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: flex;
+  gap: 7px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 12.5px;
   font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: opacity 120ms ease;
+  @starting-style {
+    opacity: 0;
+  }
+}
+.name-tag-pill span {
+  color: rgba(255, 255, 255, 0.62);
+  font-weight: 400;
+}
+
+/* Pinned label: a dot on the exact spot, with its text beside it. */
+.note {
+  width: 0;
+  height: 0;
+}
+.note-dot {
+  position: absolute;
+  left: -6px;
+  top: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(0, 0, 0, 0.3);
+  pointer-events: auto;
+}
+.note-dot::after {
+  content: "";
+  position: absolute;
+  inset: -10px;
+}
+.note-text {
+  position: absolute;
+  left: 14px;
+  top: 0;
+  width: max-content;
+  max-width: 240px;
+  min-width: 24px;
+  min-height: 28px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: var(--shadow-float);
   color: var(--ink);
-}
-.label-section {
-  margin-top: -34px;
-  height: 30px;
-  padding-left: 4px;
-}
-.label-section .label-title {
-  font-weight: 450;
   font-size: 13px;
-  color: var(--ink-2);
+  line-height: 1.25;
+  translate: 0 -50%;
+  transform-origin: 0 50%;
+  outline: none;
+  pointer-events: auto;
+  transition:
+    opacity 160ms var(--ease-out),
+    scale 160ms var(--ease-out),
+    visibility 160ms;
 }
-.label.is-selected .label-title {
-  color: var(--accent);
+.note.is-flipped .note-text {
+  left: auto;
+  right: 14px;
+  transform-origin: 100% 50%;
 }
-.label-tag {
-  flex: none;
-  padding: 3px 7px;
-  border-radius: 6px;
-  background: rgba(20, 18, 12, 0.055);
-  color: var(--ink-2);
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-}
-.label-live {
-  flex: none;
-  padding: 3px 7px;
-  border-radius: 6px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 11px;
-  font-weight: 500;
-}
-.label-open {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 20px;
-  height: 20px;
-  margin-left: -2px;
-  border-radius: 6px;
-  color: var(--ink-3);
+.note.is-compact:not(.is-editing, .is-selected, :hover) .note-text {
   opacity: 0;
-  transition: opacity 150ms ease, background-color 150ms ease, color 150ms ease;
+  scale: 0.95;
+  visibility: hidden;
 }
-.label:hover .label-open,
-.label-open:focus-visible {
-  opacity: 1;
+/* From far away labels are noise: let the work speak, and bring the dots in with the detail. */
+.is-view .note.is-compact {
+  visibility: hidden;
 }
-@media (hover: hover) and (pointer: fine) {
-  .label-open:hover {
-    background: rgba(20, 18, 12, 0.06);
-    color: var(--ink);
-  }
+.is-view .note.is-compact .note-dot {
+  visibility: hidden;
 }
-@media (hover: none) {
-  .label-open {
-    opacity: 1;
-  }
+.note.is-selected .note-text,
+.note.is-editing .note-text {
+  box-shadow: 0 0 0 1.5px var(--accent), var(--shadow-float);
+}
+.note.is-editing .note-text {
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+  caret-color: var(--accent);
+}
+.note.is-editing .note-text:empty::before {
+  content: "Label";
+  color: var(--ink-3);
 }
 
 .hover-outline {
@@ -501,7 +478,7 @@ button {
 
 /* Translucent material: a light layer floating over the canvas, catching light on its top edge. */
 .material {
-  background: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
   box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.9), var(--shadow-float);
@@ -509,28 +486,76 @@ button {
 
 .brand {
   position: absolute;
-  top: 16px;
-  left: 16px;
+  top: 20px;
+  left: 24px;
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 10px;
-  height: 36px;
-  padding: 0 14px;
-  border-radius: 12px;
-  font-size: 13px;
+  font-size: 14px;
   pointer-events: none;
+  transition: opacity 260ms var(--ease-out);
+}
+.is-open .brand,
+.brand.is-covered {
+  opacity: 0;
 }
 .brand-name {
-  font-weight: 600;
+  margin: 0;
+  font-size: inherit;
+  font-weight: 500;
   letter-spacing: -0.01em;
 }
-.brand-hint,
 .status {
+  font-size: 12.5px;
   color: var(--ink-2);
-  letter-spacing: 0.003em;
 }
 .status-error {
-  color: #d9480f;
+  color: #c92a2a;
+}
+
+/* Controls for the open frame */
+.focus-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100vw - 16px);
+  padding: 5px;
+  border-radius: 16px;
+  transition:
+    opacity 220ms var(--ease-out),
+    transform 220ms var(--ease-out);
+  @starting-style {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+.focus-title {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 14px 0 8px;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+.focus-title strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.focus-title span {
+  color: var(--ink-2);
+}
+.focus-title .is-loading {
+  animation: breathe 1.2s ease-in-out infinite alternate;
+}
+@keyframes breathe {
+  to {
+    opacity: 0.35;
+  }
 }
 
 .toolbar {
@@ -548,7 +573,7 @@ button {
   width: 1px;
   height: 20px;
   margin: 0 4px;
-  background: rgba(20, 18, 12, 0.1);
+  background: var(--fill-2);
 }
 .tool {
   display: grid;
@@ -559,6 +584,7 @@ button {
   border-radius: 11px;
   background: transparent;
   color: var(--ink-2);
+  text-decoration: none;
   cursor: pointer;
   outline: none;
   transition:
@@ -571,7 +597,7 @@ button {
 }
 @media (hover: hover) and (pointer: fine) {
   .tool:hover {
-    background: rgba(20, 18, 12, 0.06);
+    background: var(--fill);
     color: var(--ink);
   }
 }
@@ -579,7 +605,7 @@ button {
   transform: scale(0.97);
 }
 .tool.is-open {
-  background: rgba(20, 18, 12, 0.08);
+  background: var(--fill-2);
   color: var(--ink);
 }
 .tool.is-on {
@@ -625,7 +651,7 @@ button {
   padding: 10px;
   border-radius: 16px;
   box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.9), var(--shadow-float-lg);
-  background: rgba(255, 255, 255, 0.86);
+  background: rgba(255, 255, 255, 0.97);
   outline: none;
   transform-origin: var(--transform-origin);
   transition:
@@ -647,7 +673,7 @@ button {
   padding: 0 12px;
   border: 0;
   border-radius: 10px;
-  background: rgba(20, 18, 12, 0.05);
+  background: var(--fill);
   font: inherit;
   font-size: 13.5px;
   color: var(--ink);
@@ -671,23 +697,26 @@ button {
 .zoom-chip {
   position: absolute;
   right: 16px;
-  bottom: 20px;
+  bottom: 16px;
   display: flex;
   align-items: center;
   padding: 4px;
   border-radius: 13px;
+  transition: opacity 200ms var(--ease-out), visibility 200ms;
+}
+.is-open .zoom-chip {
+  opacity: 0;
+  visibility: hidden;
 }
 .zoom-chip button {
   display: grid;
   place-items: center;
-  min-width: 32px;
-  height: 30px;
-  padding: 0 8px;
+  height: 32px;
   border: 0;
   border-radius: 9px;
   background: transparent;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
@@ -697,20 +726,25 @@ button {
     color 150ms ease,
     transform 160ms var(--ease-out);
 }
+.zoom-step {
+  width: 32px;
+  padding: 0;
+}
+.zoom-value {
+  width: 50px;
+  padding: 0;
+}
 .zoom-chip button:focus-visible {
   box-shadow: 0 0 0 2px var(--accent);
 }
 @media (hover: hover) and (pointer: fine) {
   .zoom-chip button:hover {
-    background: rgba(20, 18, 12, 0.06);
+    background: var(--fill);
     color: var(--ink);
   }
 }
 .zoom-chip button:active {
   transform: scale(0.97);
-}
-.zoom-value {
-  min-width: 52px !important;
 }
 
 /* ---------- inspector ---------- */
@@ -722,7 +756,7 @@ button {
   width: 260px;
   padding: 12px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.97);
   box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.9), var(--shadow-float-lg);
   font-size: 12px;
   letter-spacing: 0.005em;
@@ -760,7 +794,7 @@ button {
   padding: 0 9px;
   border: 0;
   border-radius: 8px;
-  background: rgba(20, 18, 12, 0.045);
+  background: var(--fill);
   font: inherit;
   outline: none;
   transition: box-shadow 150ms ease;
@@ -781,7 +815,7 @@ button {
   gap: 2px;
   padding: 2px;
   border-radius: 9px;
-  background: rgba(20, 18, 12, 0.045);
+  background: var(--fill);
 }
 .segmented button {
   height: 26px;
@@ -797,7 +831,7 @@ button {
 .segmented button.is-on {
   background: #fff;
   color: var(--ink);
-  box-shadow: 0 1px 2px rgba(20, 18, 12, 0.08);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 .inspector-actions {
   display: flex;
@@ -809,7 +843,7 @@ button {
   height: 30px;
   border: 0;
   border-radius: 8px;
-  background: rgba(20, 18, 12, 0.05);
+  background: var(--fill);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -819,7 +853,7 @@ button {
 }
 @media (hover: hover) and (pointer: fine) {
   .inspector-actions button:hover {
-    background: rgba(20, 18, 12, 0.08);
+    background: var(--fill-2);
   }
 }
 .inspector-actions button:active {
@@ -832,8 +866,16 @@ button {
 /* ---------- small screens ---------- */
 
 @media (max-width: 640px) {
-  .brand-hint {
+  .brand {
+    top: 16px;
+    left: 16px;
+  }
+  .focus-title span {
     display: none;
+  }
+  .tool {
+    width: 40px;
+    height: 40px;
   }
 }
 
@@ -846,10 +888,11 @@ button {
   .zoom-chip button,
   .video-controls button,
   .inspector-actions button,
-  .embed-card-open {
+  .focus-bar {
     transform: none !important;
   }
-  .frame-loading::after {
+  .frame,
+  .focus-title .is-loading {
     animation: none;
   }
 }

@@ -1,13 +1,16 @@
 "use client";
 
-import { forwardRef, memo } from "react";
-import type { Camera, Handle, Item, Rect } from "./types";
+import { forwardRef, memo, useLayoutEffect, useRef } from "react";
+import clsx from "clsx";
+import type { Camera, Handle, Item, LabelItem, Rect } from "./types";
 
 const HANDLES: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 const TEXT_HANDLES: Handle[] = ["e", "w"];
 
-/** Labels narrower than this on screen are hidden. */
+/** Section titles and name tags narrower than this on screen are hidden. */
 const MIN_LABEL_WIDTH = 72;
+/** A pinned label opens up once its frame is at least this wide on screen; below, it's a dot. */
+const NOTE_OPEN_WIDTH = 400;
 
 type Props = {
   items: Item[];
@@ -17,6 +20,8 @@ type Props = {
   editable: boolean;
   marquee: Rect | null;
   draft: Rect | null;
+  editingText: string | null;
+  onTextCommit: (id: string, text: string) => void;
 };
 
 /**
@@ -27,49 +32,60 @@ type Props = {
  * each frame, so panning and zooming never re-render React.
  */
 export const Overlay = memo(
-  forwardRef<HTMLDivElement, Props>(function Overlay({ items, selected, hovered, activeId, editable, marquee, draft }, ref) {
+  forwardRef<HTMLDivElement, Props>(function Overlay({ items, selected, hovered, activeId, editable, marquee, draft, editingText, onTextCommit }, ref) {
     const byId = new Map(items.map((i) => [i.id, i]));
-    const sel = selected.map((id) => byId.get(id)).filter(Boolean) as Item[];
-    const hov = hovered && !selected.includes(hovered) ? byId.get(hovered) : undefined;
+    const sel = selected.map((id) => byId.get(id)).filter((i): i is Item => !!i && i.type !== "label");
+    const hovItem = hovered && hovered !== activeId ? byId.get(hovered) : undefined;
+    const hov = hovItem && hovItem.type !== "label" ? hovItem : undefined;
     const single = sel.length === 1 ? sel[0] : null;
 
     return (
       <div className="overlay" ref={ref}>
-        {items.map((it) => {
-          if (it.type === "text") return null;
-          const isSection = it.type === "section";
-          return (
+        {items.map((it) =>
+          it.type === "section" ? (
             <div
               key={it.id}
-              className={`label${isSection ? " label-section" : ""}${selected.includes(it.id) ? " is-selected" : ""}`}
+              className={clsx("label", selected.includes(it.id) && "is-selected")}
               data-item-id={it.id}
               data-label
               data-wr={wr(it)}
               data-k="label"
             >
               <span className="label-title">{it.title || "Untitled"}</span>
-              {!isSection && "tag" in it && it.tag && <span className="label-tag">{it.tag}</span>}
-              {activeId === it.id && <span className="label-live">Live · click outside to exit</span>}
-              {it.type === "embed" && (
-                <a
-                  className="label-open"
-                  href={it.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label={`Open ${it.title} in a new tab`}
-                  onPointerDown={(e) => e.stopPropagation()}
-                >
-                  <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden>
-                    <path d="M6 3.5h6.5V10M12.2 3.8 4 12" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </a>
-              )}
             </div>
+          ) : null,
+        )}
+
+        {/* The name only appears for the frame under the pointer, so the work stays clean. */}
+        {!activeId && hov && hov.type !== "section" && hov.type !== "text" && (
+          <div key={hov.id} className="name-tag" data-wr={wr(hov)} data-k="name">
+            <span className="name-tag-pill">
+              {hov.title || "Untitled"}
+              {hov.tag && <span>{hov.tag}</span>}
+            </span>
+          </div>
+        )}
+
+        {items.map((it) => {
+          if (it.type !== "label") return null;
+          const parent = it.on ? byId.get(it.on) : undefined;
+          // A running prototype lays itself out for the screen, so pinned spots no longer line up.
+          if (activeId && (it.on !== activeId || (parent?.type === "embed" && !parent.still))) return null;
+          return (
+            <Note
+              key={it.id}
+              item={it}
+              parentWidth={parent?.w ?? 0}
+              flip={!!parent && (it.x - parent.x) / parent.w > 0.75}
+              selected={selected.includes(it.id)}
+              editing={editingText === it.id}
+              onCommit={onTextCommit}
+            />
           );
         })}
 
-        {editable && hov && <Box r={hov} className="hover-outline" />}
-        {editable && sel.map((it) => <Box key={it.id} r={it} className="select-outline" />)}
+        {editable && !activeId && hov && !selected.includes(hov.id) && <Box r={hov} className="hover-outline" />}
+        {editable && !activeId && sel.map((it) => <Box key={it.id} r={it} className="select-outline" />)}
         {editable && single && !activeId &&
           (single.type === "text" ? TEXT_HANDLES : HANDLES).map((h) => (
             <div
@@ -88,6 +104,59 @@ export const Overlay = memo(
     );
   }),
 );
+
+function Note({
+  item,
+  parentWidth,
+  flip,
+  selected,
+  editing,
+  onCommit,
+}: {
+  item: LabelItem;
+  parentWidth: number;
+  flip: boolean;
+  selected: boolean;
+  editing: boolean;
+  onCommit: (id: string, text: string) => void;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!editing || !el) return;
+    el.focus();
+    window.getSelection()?.selectAllChildren(el);
+  }, [editing]);
+  return (
+    <div
+      className={clsx("note", flip && "is-flipped", selected && "is-selected", editing && "is-editing")}
+      data-item-id={item.id}
+      data-wr={wr(item)}
+      data-pw={parentWidth}
+      data-k="note"
+    >
+      <span className="note-dot" />
+      <span
+        ref={ref}
+        className="note-text"
+        contentEditable={editing ? "plaintext-only" : false}
+        suppressContentEditableWarning
+        spellCheck={editing}
+        onBlur={(e) => editing && onCommit(item.id, e.currentTarget.innerText.trim())}
+        onKeyDown={(e) => {
+          if (!editing) return;
+          e.stopPropagation();
+          if (e.key === "Escape" || e.key === "Enter") {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+      >
+        {item.text}
+      </span>
+    </div>
+  );
+}
 
 function Box({ r, className }: { r: Rect; className: string }) {
   return <div className={className} data-wr={wr(r)} data-k="rect" />;
@@ -131,6 +200,16 @@ export function syncOverlay(root: HTMLElement | null, cam: Camera) {
       if (!show) continue;
       s.transform = `translate3d(${x}px, ${y}px, 0)`;
       s.width = `${w}px`;
+    } else if (k === "name") {
+      const show = w >= MIN_LABEL_WIDTH;
+      s.visibility = show ? "" : "hidden";
+      // Bottom-left corner of the frame, kept on screen when the frame runs past it.
+      if (show) s.transform = `translate3d(${Math.max(x, 0)}px, ${Math.min(y + h, root.clientHeight)}px, 0)`;
+    } else if (k === "note") {
+      s.transform = `translate3d(${x}px, ${y}px, 0)`;
+      const pw = Number(el.dataset.pw);
+      const compact = pw ? pw * cam.z < NOTE_OPEN_WIDTH : cam.z < 0.25;
+      if (el.classList.contains("is-compact") !== compact) el.classList.toggle("is-compact", compact);
     } else if (k === "rect") {
       s.transform = `translate3d(${x}px, ${y}px, 0)`;
       s.width = `${w}px`;

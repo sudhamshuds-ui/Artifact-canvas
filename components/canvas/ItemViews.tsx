@@ -14,6 +14,8 @@ type CommonProps = {
   registerToggle: (id: string, fn: (() => void) | null) => void;
   root: HTMLElement | null;
   allowEmbeds: boolean;
+  openZoom: number;
+  onReady: (id: string, ready: boolean) => void;
 };
 
 const box = (it: Item): React.CSSProperties => ({
@@ -24,31 +26,6 @@ const box = (it: Item): React.CSSProperties => ({
 
 function SectionView({ item }: { item: SectionItem }) {
   return <div className="item section" data-item-id={item.id} style={box(item)} />;
-}
-
-function EmbedCard({ item }: { item: EmbedItem }) {
-  let host = item.url;
-  try {
-    host = new URL(item.url).host;
-  } catch {}
-  return (
-    <div className="item frame embed embed-card" data-item-id={item.id} style={box(item)}>
-      {item.poster && <img className="poster" src={item.poster} alt="" draggable={false} />}
-      <div className="embed-card-body">
-        <span className="embed-card-title">{item.title}</span>
-        <span className="embed-card-host">{host}</span>
-        <a
-          className="embed-card-open"
-          href={item.url}
-          target="_blank"
-          rel="noreferrer"
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          Open live ↗
-        </a>
-      </div>
-    </div>
-  );
 }
 
 /**
@@ -72,72 +49,93 @@ function drainMounts() {
   setTimeout(drainMounts, 300);
 }
 
-function EmbedView({ item, active, live }: { item: EmbedItem; active: boolean; live: boolean }) {
-  // Client-only mount: a server-rendered iframe can finish loading before React
-  // attaches onLoad. Prototypes run only while they're on screen and big enough to
-  // see, or being used. They unload after a few seconds otherwise, so nothing keeps
-  // burning CPU as a thumbnail; the delay avoids reloading on a quick zoom out and in.
+/** Wait for the camera to land before booting a prototype, so the fly-in never stutters. */
+const BOOT_DELAY = 420;
+/** Give a page a moment to paint after `load`, so the thumbnail never cuts to a blank frame. */
+const PAINT_DELAY = 500;
+
+type EmbedProps = {
+  item: EmbedItem;
+  active: boolean;
+  live: boolean;
+  allowEmbeds: boolean;
+  /** Camera zoom when this frame is open. The page is laid out at that size, so it opens at a true 100%. */
+  openZoom: number;
+  onReady: CommonProps["onReady"];
+};
+
+function EmbedView({ item, active, live, allowEmbeds, openZoom, onReady }: EmbedProps) {
   const [mounted, setMounted] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const wanted = allowEmbeds && !item.still && (live || active);
 
   useEffect(() => {
-    if (!(live || active) || mounted) return;
+    if (!wanted || mounted) return;
     let cancelled = false;
-    queueMount(() => !cancelled && setMounted(true));
+    const t = setTimeout(() => queueMount(() => !cancelled && setMounted(true)), BOOT_DELAY);
     return () => {
       cancelled = true;
+      clearTimeout(t);
     };
-  }, [live, active, mounted]);
+  }, [wanted, mounted]);
 
+  // Unload a few seconds after leaving, so nothing keeps burning CPU as a thumbnail
+  // and a quick return doesn't reload.
   useEffect(() => {
-    if (!mounted || live || active) return;
+    if (!mounted || wanted) return;
     const t = setTimeout(() => {
       setMounted(false);
       setLoaded(false);
     }, 6000);
     return () => clearTimeout(t);
-  }, [mounted, live, active]);
+  }, [mounted, wanted]);
 
   useEffect(() => {
     if (!mounted || loaded) return;
-    const t = setTimeout(() => setLoaded(true), 5000);
+    const t = setTimeout(() => setLoaded(true), 8000);
     return () => clearTimeout(t);
   }, [mounted, loaded]);
 
-  let host = item.url;
-  try {
-    host = new URL(item.url).host;
-  } catch {}
+  useEffect(() => {
+    onReady(item.id, mounted && loaded);
+  }, [item.id, mounted, loaded, onReady]);
 
   return (
     <div className={`item frame embed${active ? " is-active" : ""}`} data-item-id={item.id} style={box(item)}>
       {item.poster ? (
-        <img className="poster" src={item.poster} alt="" draggable={false} />
+        <img className="poster" src={item.poster} alt="" draggable={false} decoding="async" />
       ) : (
-        !loaded && (
-          <div className="embed-placeholder">
-            <span className="embed-card-title">{item.title}</span>
-            <span className="embed-card-host">{host}</span>
-          </div>
-        )
+        <div className="embed-placeholder">
+          <span className="embed-placeholder-title">{item.title}</span>
+          <span className="embed-placeholder-host">{hostOf(item.url)}</span>
+        </div>
       )}
-      {mounted && !loaded && <div className="frame-loading" />}
       {mounted && (
         <iframe
           src={item.url}
           title={item.title}
           className={loaded ? "is-loaded" : undefined}
-          onLoad={() => setLoaded(true)}
-          allow="fullscreen; autoplay; clipboard-write; accelerometer; gyroscope"
+          style={{ width: item.w * openZoom, height: item.h * openZoom, transform: `scale(${1 / openZoom})` }}
+          onLoad={() => setTimeout(() => setLoaded(true), PAINT_DELAY)}
+          allow="fullscreen; autoplay; clipboard-write; accelerometer; gyroscope; camera"
         />
       )}
-      {!active && (
-        <div className="shield" data-item-id={item.id}>
-          <span className="hint">Click to interact</span>
-        </div>
-      )}
+      {!(active && loaded) && <Shield item={item} />}
     </div>
   );
+}
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+};
+
+/** Keeps the pointer on the canvas, and makes the frame reachable by keyboard. */
+function Shield({ item }: { item: { id: string; title: string } }) {
+  return <div className="shield" data-item-id={item.id} data-open tabIndex={0} role="button" aria-label={`Open ${item.title}`} />;
 }
 
 function VideoView({
@@ -251,7 +249,8 @@ function VideoView({
 function ImageView({ item }: { item: ImageItem }) {
   return (
     <div className="item frame image" data-item-id={item.id} style={box(item)}>
-      <img src={item.src} alt={item.title} draggable={false} />
+      <img src={item.src} alt={item.title} draggable={false} decoding="async" />
+      <Shield item={item} />
     </div>
   );
 }
@@ -321,10 +320,15 @@ export const ItemView = memo(function ItemView(props: CommonProps & { item: Item
     case "section":
       return <SectionView item={item} />;
     case "embed":
-      return props.allowEmbeds ? (
-        <EmbedView item={item} active={props.active} live={props.live} />
-      ) : (
-        <EmbedCard item={item} />
+      return (
+        <EmbedView
+          item={item}
+          active={props.active}
+          live={props.live}
+          allowEmbeds={props.allowEmbeds}
+          openZoom={props.openZoom}
+          onReady={props.onReady}
+        />
       );
     case "video":
       return <VideoView item={item} root={props.root} registerToggle={props.registerToggle} />;
@@ -332,5 +336,7 @@ export const ItemView = memo(function ItemView(props: CommonProps & { item: Item
       return <ImageView item={item} />;
     case "text":
       return <TextView item={item} editing={props.editingText} onCommit={props.onTextCommit} onMeasure={props.onMeasure} />;
+    case "label":
+      return null; // drawn in the overlay, at a constant size
   }
 });

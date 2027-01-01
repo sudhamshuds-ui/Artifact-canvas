@@ -1,6 +1,6 @@
 // Builds preview/dist/index.html: one self-contained page (inline JS and CSS).
 import { build } from "esbuild";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 
 const js = await build({
   entryPoints: ["preview/entry.tsx"],
@@ -29,7 +29,7 @@ const html = `<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Playground canvas</title>
-<meta name="claude:search" content="An infinite canvas for showing design prototypes, motion and visual work, like a Figma board. Visitors pan and zoom around sections of framed projects; the editor view lets you move and resize frames, add text and sections, and drop in videos or images. Warm off-white dot grid with clean floating toolbars.">
+<meta name="claude:search" content="An infinite canvas for showing design prototypes, motion and visual work, like a Figma board. Visitors pan and zoom around sections of framed projects; the editor view lets you move and resize frames, add text and sections, and drop in videos or images. Plain grey canvas with real project captures and minimal floating controls.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..600&family=Geist+Mono:wght@400;500&display=swap">
@@ -42,5 +42,6 @@ const html = `<!DOCTYPE html>
 </html>
 `;
 await mkdir("preview/dist", { recursive: true });
+await cp("public/media", "preview/dist/media", { recursive: true, filter: (f) => !f.endsWith(".gitkeep") });
 await writeFile("preview/dist/index.html", html);
 console.log(`preview/dist/index.html ${(html.length / 1024).toFixed(0)} KB`);

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { animate, type AnimationPlaybackControls } from "motion";
 import clsx from "clsx";
-import { Inspector, TipProvider, Toolbar, ZoomChip } from "./Chrome";
+import { FocusBar, Inspector, TipProvider, Toolbar, ZoomChip } from "./Chrome";
 import {
   boundsOf,
   childrenOf,
@@ -21,7 +21,7 @@ import {
 } from "./geometry";
 import { ItemView } from "./ItemViews";
 import { Overlay, syncOverlay } from "./Overlay";
-import type { Camera, CanvasDoc, Handle, Item, Rect, TextItem, Tool } from "./types";
+import { isMedia, type Camera, type CanvasDoc, type Handle, type Item, type LabelItem, type Rect, type TextItem, type Tool } from "./types";
 
 type Gesture =
   | { kind: "pan"; sx: number; sy: number; cam: Camera; clickId?: string; moved: boolean; samples: { x: number; y: number; t: number }[] }
@@ -34,8 +34,22 @@ type Gesture =
 const CLICK_SLOP = 4;
 const MIN_SIZE = 40;
 const DEFAULT_FRAME = { w: 1280, h: 800 };
-/** A prototype runs live once it's at least this wide on screen (px). */
-const LIVE_MIN_WIDTH = 360;
+/** Zoom in until a prototype fills this much of the screen and it wakes up on its own. */
+const WAKE_FRACTION = 0.6;
+/** Space kept around an open frame, and below it for its controls. */
+const OPEN_PADDING = 28;
+const OPEN_BOTTOM = 64;
+/** At or below this width an open prototype takes the screen's shape instead of its own. */
+const PHONE = 640;
+
+/** The shape a frame takes when opened: its own, or the whole screen on a phone. */
+function openRect(it: Item, vw: number, vh: number): Rect {
+  if (vw > PHONE || it.type !== "embed" || it.still) return it;
+  const h = Math.round((it.w * (vh - 16 - OPEN_BOTTOM - 12)) / (vw - 16));
+  return { x: it.x, y: Math.round(it.y + it.h / 2 - h / 2), w: it.w, h };
+}
+const openCamera = (it: Item, vw: number, vh: number) =>
+  fitCamera(openRect(it, vw, vh), vw, vh, { padding: vw > PHONE ? OPEN_PADDING : 8, maxZoom: 2, bottomInset: OPEN_BOTTOM });
 /** Per-millisecond decay for pan momentum, the same feel as native scrolling. */
 const DECELERATION = 0.998;
 
@@ -87,8 +101,6 @@ export default function Canvas({
   const camRef = useRef(cam);
   const worldRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
-  const gridARef = useRef<HTMLDivElement>(null);
-  const gridBRef = useRef<HTMLDivElement>(null);
   const zoomTextRef = useRef<HTMLSpanElement>(null);
   const frameRaf = useRef<number | null>(null);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -109,7 +121,6 @@ export default function Canvas({
         world.style.willChange = "transform";
       }
     }
-    syncGrid(gridARef.current, gridBRef.current, c);
     syncOverlay(overlayRef.current, c);
     if (zoomTextRef.current) zoomTextRef.current.textContent = `${Math.round(c.z * 100)}%`;
 
@@ -151,6 +162,21 @@ export default function Canvas({
   const future = useRef<Item[][]>([]);
   const flyAnim = useRef<AnimationPlaybackControls | null>(null);
   const glideRaf = useRef<number | null>(null);
+
+  const activeRef = useRef(activeId);
+  activeRef.current = activeId;
+  /** Where the camera was before a frame was opened, so closing puts you back. */
+  const returnCam = useRef<Camera | null>(null);
+  const [readyIds, setReadyIds] = useState<ReadonlySet<string>>(new Set());
+  const onReady = useCallback((id: string, on: boolean) => {
+    setReadyIds((prev) => {
+      if (prev.has(id) === on) return prev;
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
 
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
@@ -242,7 +268,7 @@ export default function Canvas({
       const el = viewportRef.current;
       const b = boundsOf(itemsRef.current);
       if (!el || !b) return;
-      const target = fitCamera(b, el.clientWidth, el.clientHeight, { padding: 72, maxZoom: 1, topInset: 24 });
+      const target = fitCamera(b, el.clientWidth, el.clientHeight, { padding: Math.min(96, el.clientWidth * 0.06), maxZoom: 1 });
       if (animate) flyTo(target);
       else setCam(target);
     },
@@ -253,23 +279,68 @@ export default function Canvas({
     (it: Item, animate = true) => {
       const el = viewportRef.current;
       if (!el) return;
-      const target = fitCamera(it, el.clientWidth, el.clientHeight, { padding: 56, maxZoom: 1, topInset: 40 });
+      const target = isMedia(it)
+        ? openCamera(it, el.clientWidth, el.clientHeight)
+        : fitCamera(it, el.clientWidth, el.clientHeight, { padding: 56, maxZoom: 1 });
       if (animate) flyTo(target);
       else setCam(target);
     },
     [flyTo, setCam],
   );
 
-  const resetZoom = useCallback(
-    (animate = true) => {
-      const el = viewportRef.current;
-      if (!el) return;
-      const target = zoomAt(camRef.current, 1, el.clientWidth / 2, el.clientHeight / 2);
-      if (animate) flyTo(target);
-      else setCam(target);
+  const resetZoom = useCallback(() => {
+    const el = viewportRef.current;
+    if (el) setCam(zoomAt(camRef.current, 1, el.clientWidth / 2, el.clientHeight / 2));
+  }, [setCam]);
+
+  const stepZoom = (dir: 1 | -1) => {
+    const el = viewportRef.current;
+    if (!el) return;
+    leave();
+    flyTo(zoomAt(camRef.current, camRef.current.z * (dir > 0 ? 1.5 : 1 / 1.5), el.clientWidth / 2, el.clientHeight / 2));
+  };
+
+  // ---- opening a frame -----------------------------------------------------
+  const open = useCallback(
+    (it: Item) => {
+      if (!activeRef.current) returnCam.current = camRef.current;
+      setHovered(null);
+      setActiveId(it.id);
+      focusItem(it);
     },
-    [flyTo, setCam],
+    [focusItem],
   );
+
+  /** Let go of the open frame but stay where the camera is (the viewer moved it themselves). */
+  const leave = useCallback(() => {
+    if (!activeRef.current) return;
+    activeRef.current = null;
+    setActiveId(null);
+    returnCam.current = null;
+  }, []);
+
+  /** Close the open frame and go back to where it was opened from. */
+  const close = useCallback(() => {
+    const back = returnCam.current;
+    leave();
+    if (back) flyTo(back);
+    else fitAll();
+  }, [leave, flyTo, fitAll]);
+
+  /** Step through frames from left to right across the canvas. */
+  const step = useCallback(
+    (dir: 1 | -1) => {
+      const list = itemsRef.current.filter(isMedia).sort((a, b) => a.x + a.w / 2 - (b.x + b.w / 2));
+      const i = list.findIndex((it) => it.id === activeRef.current);
+      if (i >= 0 && list.length > 1) open(list[(i + dir + list.length) % list.length]);
+    },
+    [open],
+  );
+
+  const fullscreen = useCallback(() => {
+    const el = activeRef.current && worldRef.current?.querySelector(`.frame[data-item-id="${activeRef.current}"]`);
+    if (el) el.requestFullscreen?.().catch(() => {});
+  }, []);
 
   // First frame: fit everything, or fly to ?focus=<id>.
   useLayoutEffect(() => {
@@ -279,8 +350,12 @@ export default function Canvas({
     setSize({ w: el.clientWidth, h: el.clientHeight });
     const focus = new URLSearchParams(window.location.search).get("focus");
     const target = focus && itemsRef.current.find((i) => i.id === focus);
-    if (target) focusItem(target, false);
-    else fitAll(false);
+    fitAll(false);
+    if (target) {
+      returnCam.current = camRef.current;
+      focusItem(target, false);
+      if (isMedia(target)) setActiveId(target.id);
+    }
     if (frameRaf.current != null) cancelAnimationFrame(frameRaf.current);
     applyCamera();
     setSettledCam(camRef.current);
@@ -356,7 +431,8 @@ export default function Canvas({
     const ids = new Set(selectedRef.current);
     if (!ids.size) return;
     remember(itemsRef.current);
-    setItems((prev) => prev.filter((i) => !ids.has(i.id)));
+    // Labels go with the frame they're pinned to.
+    setItems((prev) => prev.filter((i) => !ids.has(i.id) && !(i.type === "label" && i.on && ids.has(i.on))));
     setSelected([]);
     setActiveId(null);
   }, [remember, setItems]);
@@ -425,8 +501,6 @@ export default function Canvas({
     if (editingText && id === editingText && !target.closest("[data-label]")) return;
     if (editingText) (document.activeElement as HTMLElement | null)?.blur();
 
-    if (activeId && id !== activeId) setActiveId(null);
-
     const panning = e.button === 1 || tool === "hand" || spaceDown;
     if (panning || !editable) {
       gesture.current = {
@@ -443,6 +517,10 @@ export default function Canvas({
       return;
     }
     if (e.button !== 0) return;
+    if (activeId) {
+      if (id !== activeId) close();
+      return;
+    }
 
     const world = toWorld(camRef.current, p.x, p.y);
 
@@ -465,6 +543,15 @@ export default function Canvas({
       return;
     }
 
+    if (tool === "label") {
+      e.preventDefault();
+      const l: LabelItem = { id: uid(), type: "label", x: Math.round(world.x), y: Math.round(world.y), w: 0, h: 0, text: "", on: frameAt(itemsRef.current, world)?.id };
+      addItems([l]);
+      setEditingText(l.id);
+      setTool("select");
+      return;
+    }
+
     if (tool === "section") {
       gesture.current = { kind: "section", start: world };
       vp.setPointerCapture(e.pointerId);
@@ -478,17 +565,16 @@ export default function Canvas({
       const isDouble = lastClick.current.id === id && now - lastClick.current.t < 350;
       lastClick.current = { id, t: now };
       if (isDouble) {
-        if (item.type === "text") {
+        if (item.type === "text" || item.type === "label") {
           e.preventDefault();
           setSelected([id]);
           setEditingText(id);
           return;
         }
-        if (item.type === "embed" && allowEmbeds) {
-          setActiveId(id);
+        if (isMedia(item)) {
+          open(item);
           return;
         }
-        if (item.type === "video") toggles.current.get(id)?.();
       }
 
       let sel = selectedRef.current;
@@ -508,6 +594,8 @@ export default function Canvas({
         const s = all.find((i) => i.id === sid);
         if (s?.type === "section") childrenOf(s, all).forEach((c) => moving.add(c.id));
       }
+      // And frames carry the labels pinned to them.
+      for (const it of all) if (it.type === "label" && it.on && moving.has(it.on)) moving.add(it.id);
       const orig = new Map<string, { x: number; y: number }>();
       for (const it of all) if (moving.has(it.id)) orig.set(it.id, { x: it.x, y: it.y });
       gesture.current = { kind: "move", sx: e.clientX, sy: e.clientY, orig, before: all, moved: false, clickId: id };
@@ -529,7 +617,7 @@ export default function Canvas({
 
     const g = gesture.current;
     if (!g) {
-      if (editable && e.pointerType === "mouse") {
+      if (e.pointerType === "mouse") {
         const el = (e.target as HTMLElement).closest<HTMLElement>("[data-item-id]");
         const id = el?.dataset.itemId ?? null;
         if (id !== hovered) setHovered(id);
@@ -551,7 +639,10 @@ export default function Canvas({
       case "pan": {
         const dx = e.clientX - g.sx, dy = e.clientY - g.sy;
         if (!g.moved && Math.hypot(dx, dy) < CLICK_SLOP) return;
-        g.moved = true;
+        if (!g.moved) {
+          g.moved = true;
+          leave();
+        }
         g.samples.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
         if (g.samples.length > 6) g.samples.shift();
         setCam({ ...g.cam, x: g.cam.x + dx, y: g.cam.y + dy });
@@ -634,20 +725,25 @@ export default function Canvas({
             if (Math.hypot(vx, vy) > 0.15) glide(vx, vy);
           }
         }
-        // A tap in view mode: play/pause videos, open prototypes, zoom into everything else.
-        if (!g.moved && g.clickId) {
+        // A tap: open the frame under it, or close the open one.
+        if (!g.moved && e.type === "pointerup" && tool !== "hand" && !spaceDown) {
           const it = itemsRef.current.find((i) => i.id === g.clickId);
-          if (!it) break;
-          if (it.type === "video") toggles.current.get(it.id)?.();
-          else if (it.type === "embed") {
-            focusItem(it);
-            if (allowEmbeds) setActiveId(it.id);
-          } else if (it.type !== "text") focusItem(it);
+          const target = it?.type === "label" ? itemsRef.current.find((i) => i.id === it.on) : it;
+          if (target && target.id === activeId) {
+            if (target.type === "video") toggles.current.get(target.id)?.();
+          } else if (target && isMedia(target)) open(target);
+          else if (activeId) close();
+          else if (target?.type === "section") focusItem(target);
         }
         break;
       }
       case "move":
-        if (g.moved) remember(g.before);
+        if (g.moved) {
+          remember(g.before);
+          // A label dropped somewhere else re-pins to whatever is under it.
+          const it = itemsRef.current.find((i) => i.id === g.clickId);
+          if (it?.type === "label") patchItem(it.id, { on: frameAt(itemsRef.current, it)?.id } as Partial<Item>);
+        }
         else if (!e.shiftKey && selectedRef.current.length > 1) setSelected([g.clickId]);
         break;
       case "resize":
@@ -676,6 +772,7 @@ export default function Canvas({
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       cancelFly();
+      leave();
       const r = vpRect.current;
       const c = camRef.current;
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1;
@@ -688,7 +785,7 @@ export default function Canvas({
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [setCam]);
+  }, [setCam, leave]);
 
   // Stop Safari's own page zoom on trackpad pinch.
   useEffect(() => {
@@ -717,23 +814,42 @@ export default function Canvas({
         return;
       }
       if (e.key === "Escape") {
-        if (activeId) setActiveId(null);
+        if (activeId) close();
         else setSelected([]);
         setTool("select");
         return;
       }
+      if (activeId && !mod) {
+        if (e.key === "ArrowLeft") return step(-1);
+        if (e.key === "ArrowRight") return step(1);
+        if (e.key.toLowerCase() === "f") return fullscreen();
+      }
+      if ((e.key === "Enter" || e.key === " ") && e.target instanceof HTMLElement && e.target.matches("[data-open]")) {
+        const it = itemsRef.current.find((i) => i.id === (e.target as HTMLElement).dataset.itemId);
+        if (it) {
+          e.preventDefault();
+          return open(it);
+        }
+      }
       // Keyboard actions are instant: animating something pressed this often only adds lag.
-      if (e.shiftKey && e.code === "Digit1") return fitAll(false);
-      if (e.shiftKey && e.code === "Digit0") return resetZoom(false);
+      if (e.shiftKey && e.code === "Digit1") {
+        leave();
+        return fitAll(false);
+      }
+      if (e.shiftKey && e.code === "Digit0") {
+        leave();
+        return resetZoom();
+      }
       if (mod && (e.key === "=" || e.key === "+" || e.key === "-")) {
         e.preventDefault();
         if (!el) return;
+        leave();
         const c = camRef.current;
         setCam(zoomAt(c, c.z * (e.key === "-" ? 1 / 1.5 : 1.5), el.clientWidth / 2, el.clientHeight / 2));
         return;
       }
 
-      if (!editable) return;
+      if (!editable || activeId) return;
       if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();
         e.shiftKey ? redo() : undo();
@@ -751,7 +867,7 @@ export default function Canvas({
       if (e.key === "Backspace" || e.key === "Delete") return deleteSelected();
       if (e.key === "Enter" && selectedRef.current.length === 1) {
         const it = itemsRef.current.find((i) => i.id === selectedRef.current[0]);
-        if (it?.type === "text") {
+        if (it?.type === "text" || it?.type === "label") {
           e.preventDefault();
           setEditingText(it.id);
         }
@@ -763,6 +879,7 @@ export default function Canvas({
         const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
         const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
         const ids = new Set(selectedRef.current);
+        for (const it of itemsRef.current) if (it.type === "label" && it.on && ids.has(it.on)) ids.add(it.id);
         remember(itemsRef.current);
         setItems((prev) => prev.map((it) => (ids.has(it.id) ? { ...it, x: it.x + dx, y: it.y + dy } : it)));
         return;
@@ -772,6 +889,7 @@ export default function Canvas({
       if (k === "v") setTool("select");
       else if (k === "h") setTool("hand");
       else if (k === "t") setTool("text");
+      else if (k === "l") setTool("label");
       else if (k === "s" || k === "f") setTool("section");
     };
     const up = (e: KeyboardEvent) => {
@@ -783,7 +901,7 @@ export default function Canvas({
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
     };
-  }, [activeId, editable, fitAll, resetZoom, setCam, undo, redo, duplicateSelected, deleteSelected, remember, setItems]);
+  }, [activeId, editable, fitAll, resetZoom, setCam, undo, redo, duplicateSelected, deleteSelected, remember, setItems, open, close, leave, step, fullscreen]);
 
   // ---- paste a URL / drop a file (editing only) ---------------------------
   useEffect(() => {
@@ -810,6 +928,13 @@ export default function Canvas({
     for (const [i, file] of files.entries()) {
       const src = await uploadFile(file);
       if (!src) continue;
+      // An image dropped on a prototype becomes its thumbnail.
+      const under = frameAt(itemsRef.current, world);
+      if (under?.type === "embed" && file.type.startsWith("image/")) {
+        remember(itemsRef.current);
+        patchItem(under.id, { poster: src });
+        continue;
+      }
       await addFromSource(src, { x: world.x + i * 40, y: world.y + i * 40 });
     }
   };
@@ -819,7 +944,7 @@ export default function Canvas({
     (id: string, text: string) => {
       setEditingText(null);
       const it = itemsRef.current.find((i) => i.id === id);
-      if (!it || it.type !== "text") return;
+      if (!it || (it.type !== "text" && it.type !== "label")) return;
       if (!text.trim()) {
         setItems((prev) => prev.filter((i) => i.id !== id));
         setSelected((s) => s.filter((x) => x !== id));
@@ -846,11 +971,20 @@ export default function Canvas({
 
   // ---- render --------------------------------------------------------------
   const ordered = useMemo(() => paintOrder(items), [items]);
-  // What's on screen, by the settled camera.
-  const view = useMemo(
-    () => ({ x: -cam.x / cam.z, y: -cam.y / cam.z, w: size.w / cam.z, h: size.h / cam.z }),
-    [cam, size],
-  );
+  const active = activeId ? items.find((i) => i.id === activeId) : undefined;
+  // The prototype you've zoomed right into, by the settled camera. At most one.
+  const awakeId = useMemo(() => {
+    if (activeId || !size.w) return null;
+    const c = toWorld(cam, size.w / 2, size.h / 2);
+    const it = frameAt(items, c);
+    return it?.type === "embed" && it.w * cam.z >= size.w * WAKE_FRACTION ? it.id : null;
+  }, [activeId, items, cam, size]);
+
+  // The title sits straight on the canvas, so it steps aside when something is under it.
+  const titleCovered = useMemo(() => {
+    const a = toWorld(cam, 0, 0);
+    return items.some((i) => i.type !== "label" && i.type !== "section" && intersects(i, { ...a, w: 170 / cam.z, h: 52 / cam.z }));
+  }, [cam, items]);
 
   const single = selected.length === 1 ? items.find((i) => i.id === selected[0]) : undefined;
   const inspectorSnap = useRef<Item[] | null>(null);
@@ -862,13 +996,13 @@ export default function Canvas({
         ? "grab"
         : tool === "text"
           ? "text"
-          : tool === "section"
+          : tool === "section" || tool === "label"
             ? "crosshair"
             : undefined;
 
   return (
     <TipProvider>
-    <div className={clsx("canvas", editable ? "is-editable" : "is-view", ready && "is-ready")}>
+    <div className={clsx("canvas", editable ? "is-editable" : "is-view", ready && "is-ready", activeId && "is-open")}>
       <div
         ref={viewportRef}
         className={clsx("viewport", dragging && "is-dragging", (tool !== "select" || spaceDown) && "is-tool")}
@@ -880,9 +1014,9 @@ export default function Canvas({
         onPointerLeave={() => setHovered(null)}
         onDragOver={(e) => editable && e.preventDefault()}
         onDrop={onDrop}
+        // Tabbing to an off-screen frame makes the browser scroll this box. The camera does that job.
+        onScroll={(e) => e.currentTarget.scrollTo(0, 0)}
       >
-        <div className="grid" ref={gridARef} />
-        <div className="grid" ref={gridBRef} />
         <div
           ref={worldRef}
           className="world"
@@ -891,10 +1025,12 @@ export default function Canvas({
           {ordered.map((it) => (
             <ItemView
               key={it.id}
-              item={it}
+              item={it === active && size.w <= PHONE ? reshape(it, size.w, size.h) : it}
               editable={editable}
               active={activeId === it.id}
-              live={intersects(view, it) && it.w * cam.z >= LIVE_MIN_WIDTH}
+              live={awakeId === it.id}
+              openZoom={size.w ? openCamera(it, size.w, size.h).z : 1}
+              onReady={onReady}
               editingText={editingText === it.id}
               onTextCommit={onTextCommit}
               onMeasure={onMeasure}
@@ -914,25 +1050,36 @@ export default function Canvas({
           editable={editable}
           marquee={marquee}
           draft={draft}
+          editingText={editingText}
+          onTextCommit={onTextCommit}
         />
       </div>
 
-      <header className="brand material">
-        <span className="brand-name">Playground</span>
-        {editable ? (
+      <header className={clsx("brand", titleCovered && "is-covered")}>
+        <h1 className="brand-name">Playground</h1>
+        {editable && persist && (
           <span className={`status status-${saveState}`}>
-            {!persist ? "Editing · changes aren't saved" : saveState === "saving" ? "Saving…" : saveState === "error" ? "Couldn't save" : "Saved"}
+            {saveState === "saving" ? "Saving…" : saveState === "error" ? "Couldn't save" : "Saved"}
           </span>
-        ) : (
-          <span className="brand-hint">Scroll to move · pinch to zoom · click to play</span>
         )}
       </header>
 
-      {editable && (
-        <Toolbar tool={tool} setTool={setTool} onAdd={(src) => addFromSource(src)} />
+      {editable && !active && <Toolbar tool={tool} setTool={setTool} onAdd={(src) => addFromSource(src)} />}
+
+      {active && isMedia(active) && (
+        <FocusBar
+          item={active}
+          status={
+            active.type !== "embed" ? null : active.still ? "private" : !allowEmbeds ? null : readyIds.has(active.id) ? "live" : "loading"
+          }
+          onPrev={() => step(-1)}
+          onNext={() => step(1)}
+          onFullscreen={typeof document !== "undefined" && document.fullscreenEnabled ? fullscreen : undefined}
+          onClose={close}
+        />
       )}
 
-      {editable && single && !editingText && (
+      {editable && single && !active && !editingText && (
         <Inspector
           item={single}
           onBeginEdit={() => {
@@ -943,42 +1090,31 @@ export default function Canvas({
           }}
           onChange={(patch) => patchItem(single.id, patch)}
           onDelete={deleteSelected}
-          onInteract={() => setActiveId(single.id)}
+          onInteract={() => open(single)}
         />
       )}
 
-      <ZoomChip zoomRef={zoomTextRef} onFit={() => fitAll()} onReset={() => resetZoom()} />
+      <ZoomChip
+        zoomRef={zoomTextRef}
+        onFit={() => {
+          leave();
+          fitAll();
+        }}
+        onStep={stepZoom}
+      />
     </div>
     </TipProvider>
   );
 }
 
-/**
- * Two dot grids, one twice as dense. As you zoom the spacing doubles and the denser
- * layer fades out, so the grid never jumps. Each layer is one tile larger than the
- * screen and moved with transform, so panning repaints nothing.
- */
-const GRID = 24;
-function syncGrid(a: HTMLDivElement | null, b: HTMLDivElement | null, cam: Camera) {
-  if (!a || !b) return;
-  const level = Math.log2(cam.z);
-  const t = level - Math.floor(level);
-  const size = GRID * Math.pow(2, t); // 24..48 screen px
-  const place = (el: HTMLDivElement, s: number, opacity: number) => {
-    const key = s.toFixed(2);
-    if (el.dataset.s !== key) {
-      el.dataset.s = key;
-      el.style.backgroundSize = `${s}px ${s}px`;
-      el.style.inset = `-${Math.ceil(s)}px`;
-    }
-    const ox = mod(cam.x, s), oy = mod(cam.y, s);
-    el.style.transform = `translate3d(${ox}px, ${oy}px, 0)`;
-    el.style.opacity = String(opacity);
-  };
-  place(a, size, 0.35 + 0.65 * t);
-  place(b, size / 2, 1 - t);
-}
-const mod = (n: number, m: number) => ((n % m) + m) % m;
+/** The topmost frame under a world point. */
+const frameAt = (items: Item[], p: { x: number; y: number }) =>
+  items.filter((i) => isMedia(i) && p.x >= i.x && p.x <= i.x + i.w && p.y >= i.y && p.y <= i.y + i.h).pop();
+
+const reshape = (it: Item, vw: number, vh: number): Item => {
+  const r = openRect(it, vw, vh);
+  return { ...it, x: r.x, y: r.y, w: r.w, h: r.h };
+};
 
 const roundRect = (r: Rect) => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h) });
 

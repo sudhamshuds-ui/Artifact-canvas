@@ -19,25 +19,31 @@ Open http://localhost:3000. In dev the canvas is **editable** and every change s
 | Resize | Drag a corner or edge. Shift keeps proportions (images keep them by default) |
 | Select many | Shift-click, or drag a box on empty canvas |
 | Text | `T`, click, type. Double-click or Enter to edit again |
+| Label | `L`, click a spot, type. It pins to the frame under it and moves with it |
 | Section | `S`, then drag out an area |
 | Add a prototype or media | `+` in the toolbar, or paste a URL anywhere on the canvas |
 | Add a video or image file | Drop it onto the canvas (saved into `public/media`) |
-| Use a prototype | Double-click it. Click outside to go back |
+| Set a thumbnail | Drop an image onto a prototype |
+| Open a frame | Double-click it. Click outside or Esc to go back |
 | Pan / zoom | Scroll, or Space-drag / `H`. Pinch or Cmd-scroll to zoom |
 | Fit all / 100% | Shift 1 / Shift 0 |
 | Undo, redo, duplicate, delete | Cmd Z, Cmd Shift Z, Cmd D, Backspace |
 
-Select an item to edit its title, tag, URL and poster in the panel on the right.
+Select an item to edit its title, tag, URL and thumbnail in the panel on the right. Tick "Thumbnail only" for prototypes visitors can't open, such as anything behind a sign-in.
 
 ## Viewing
 
 - Scroll to move, pinch or Cmd-scroll to zoom
-- Click a prototype to fly to it and use it; click outside to leave
-- Click a video to play or pause it
+- Hover a frame to see its name
+- Click it to open it: it flies in, the live prototype takes over from the thumbnail at a true 100%, and the rest fades back. On a phone it takes the shape of the screen
+- Left and right arrows step between frames, `F` is full screen, Esc or a click outside goes back to where you were
+- Zoom right into a prototype and it wakes up on its own
+- Labels appear once you zoom in
 - Link to one item with `?focus=<item id>`, for example `/?focus=checkpoint`
 
 ## Notes
 
+- Only one prototype runs at a time; everything else is a thumbnail.
 - Prototypes load in iframes. If one shows blank, its site may block embedding: allow it with a `Content-Security-Policy: frame-ancestors` header that includes this site's domain.
 - Keep videos small (H.264 MP4 or WebM, around 1080p, a few MB). For large files, host them elsewhere (e.g. Vercel Blob) and paste the URL.
 - `.claude/skills/` contains Emil Kowalski's design engineering skills (MIT), used to guide the motion and interaction polish.
@@ -50,11 +56,11 @@ app/api/layout, api/upload local-only save and upload
 components/canvas/
   Canvas.tsx               camera, gestures, selection, history, keyboard
   ItemViews.tsx            sections, prototypes, videos, images, text
-  Overlay.tsx              labels, selection and handles (screen space)
-  Chrome.tsx               toolbar, zoom chip, inspector
+  Overlay.tsx              names, pinned labels, selection and handles (screen space)
+  Chrome.tsx               toolbar, open-frame bar, zoom chip, inspector
 content/canvas.json        the layout
 ```
 
 ## Standalone preview
 
-`npm run preview` builds `preview/dist/index.html`: the whole canvas as one self-contained page, with a Visitor/Editor switch. Edits there aren't saved, and prototypes show as link cards. It's for hosts that block iframes of other sites, such as a Claude artifact.
+`npm run preview` builds `preview/dist`: the whole canvas as one page plus its media, with a Visitor/Editor switch. Edits there aren't saved, and prototypes open as thumbnails. It's for hosts that block iframes of other sites, such as a Claude artifact.

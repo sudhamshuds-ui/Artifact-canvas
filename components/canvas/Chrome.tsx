@@ -4,7 +4,7 @@ import { Popover } from "@base-ui/react/popover";
 import { Tooltip } from "@base-ui/react/tooltip";
 import clsx from "clsx";
 import { useRef, useState } from "react";
-import type { Item, TextSize, Tool } from "./types";
+import type { EmbedItem, ImageItem, Item, TextSize, Tool, VideoItem } from "./types";
 
 const Icon = {
   select: (
@@ -31,14 +31,50 @@ const Icon = {
       <path d="M3.5 3.25h5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   ),
+  label: (
+    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden>
+      <circle cx="4.75" cy="10" r="1.75" fill="currentColor" />
+      <rect x="8.75" y="6.25" width="8.5" height="7.5" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  ),
   plus: (
     <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden>
       <path d="M10 4.5v11M4.5 10h11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   ),
-  fit: (
+  minus: (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
-      <path d="M2.75 6V3.5a.75.75 0 0 1 .75-.75H6M10 2.75h2.5a.75.75 0 0 1 .75.75V6M13.25 10v2.5a.75.75 0 0 1-.75.75H10M6 13.25H3.5a.75.75 0 0 1-.75-.75V10" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      <path d="M3.5 8h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  ),
+  more: (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+      <path d="M8 3.5v9M3.5 8h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  ),
+  prev: (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+      <path d="M9.75 3.75 5.5 8l4.25 4.25" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+  next: (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+      <path d="M6.25 3.75 10.5 8l-4.25 4.25" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+  full: (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+      <path d="M9.5 3h3.5v3.5M13 3 9.25 6.75M6.5 13H3V9.5M3 13l3.75-3.75" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+  open: (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+      <path d="M5.5 4.25h6.25v6.25M11.5 4.5l-7 7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+  close: (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+      <path d="m4.25 4.25 7.5 7.5m0-7.5-7.5 7.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   ),
 };
@@ -47,6 +83,7 @@ const TOOLS: { id: Tool; label: string; key: string }[] = [
   { id: "select", label: "Move", key: "V" },
   { id: "hand", label: "Hand", key: "H" },
   { id: "text", label: "Text", key: "T" },
+  { id: "label", label: "Label", key: "L" },
   { id: "section", label: "Section", key: "S" },
 ];
 
@@ -132,29 +169,78 @@ export function Toolbar({
   );
 }
 
+/** Controls for the open frame. Outside the frame, so the prototype keeps every pixel of its own. */
+export function FocusBar({
+  item,
+  status,
+  onPrev,
+  onNext,
+  onFullscreen,
+  onClose,
+}: {
+  item: EmbedItem | VideoItem | ImageItem;
+  status: "loading" | "live" | "private" | null;
+  onPrev: () => void;
+  onNext: () => void;
+  /** Missing where the browser can't do it (iPhone). */
+  onFullscreen?: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="focus-bar material" role="toolbar" aria-label={`${item.title} controls`}>
+      <Tip label="Previous" kbd="←">
+        <button type="button" className="tool" aria-label="Previous" onClick={onPrev}>{Icon.prev}</button>
+      </Tip>
+      <Tip label="Next" kbd="→">
+        <button type="button" className="tool" aria-label="Next" onClick={onNext}>{Icon.next}</button>
+      </Tip>
+      <div className="focus-title" aria-live="polite">
+        <strong>{item.title}</strong>
+        {status === "private" ? (
+          <span>Private, preview only</span>
+        ) : status === "loading" ? (
+          <span className="is-loading">Loading</span>
+        ) : (
+          item.tag && <span>{item.tag}</span>
+        )}
+      </div>
+      {onFullscreen && (
+        <Tip label="Full screen" kbd="F">
+          <button type="button" className="tool" aria-label="Full screen" onClick={onFullscreen}>{Icon.full}</button>
+        </Tip>
+      )}
+      {item.type === "embed" && status !== "private" && (
+        <Tip label="Open in new tab">
+          <a className="tool" href={item.url} target="_blank" rel="noreferrer" aria-label={`Open ${item.title} in a new tab`}>{Icon.open}</a>
+        </Tip>
+      )}
+      <Tip label="Back to canvas" kbd="Esc">
+        <button type="button" className="tool" aria-label="Back to canvas" onClick={onClose}>{Icon.close}</button>
+      </Tip>
+    </div>
+  );
+}
+
 export function ZoomChip({
   zoomRef,
   onFit,
-  onReset,
+  onStep,
 }: {
   /** The camera writes the live percentage here directly while it moves. */
   zoomRef: React.Ref<HTMLSpanElement>;
   onFit: () => void;
-  onReset: () => void;
+  onStep: (dir: 1 | -1) => void;
 }) {
   return (
     <div className="zoom-chip material">
-      <Tip label="Fit all" kbd="⇧1">
-        <button type="button" aria-label="Fit everything" onClick={onFit}>
-          {Icon.fit}
-        </button>
-      </Tip>
-      <Tip label="Zoom to 100%" kbd="⇧0">
-        <button type="button" className="zoom-value" aria-label="Reset zoom to 100%" onClick={onReset}>
+      <button type="button" className="zoom-step" aria-label="Zoom out" onClick={() => onStep(-1)}>{Icon.minus}</button>
+      <Tip label="Show everything" kbd="⇧1">
+        <button type="button" className="zoom-value" aria-label="Show everything" onClick={onFit}>
           {/* Text is written by the camera each frame, so React never owns it. */}
           <span ref={zoomRef} />
         </button>
       </Tip>
+      <button type="button" className="zoom-step" aria-label="Zoom in" onClick={() => onStep(1)}>{Icon.more}</button>
     </div>
   );
 }
@@ -186,22 +272,36 @@ export function Inspector({
     </label>
   );
 
-  const kind = { section: "Section", embed: "Prototype", video: "Video", image: "Image", text: "Text" }[item.type];
+  const kind = { section: "Section", embed: "Prototype", video: "Video", image: "Image", text: "Text", label: "Label" }[item.type];
 
   return (
     <div className="inspector material">
       <div className="inspector-head">
         <span>{kind}</span>
         <span className="inspector-dim">
-          {Math.round(item.w)} × {Math.round(item.h)}
+          {item.type !== "label" && `${Math.round(item.w)} × ${Math.round(item.h)}`}
         </span>
       </div>
 
-      {item.type !== "text" && field("Title", "title", item.title)}
+      {item.type === "label" && field("Text", "text", item.text)}
+      {item.type !== "text" && item.type !== "label" && field("Title", "title", item.title)}
       {(item.type === "embed" || item.type === "video" || item.type === "image") && field("Tag", "tag", item.tag, "e.g. Prototype")}
       {item.type === "embed" && field("URL", "url", item.url)}
       {(item.type === "video" || item.type === "image") && field("Source", "src", item.src)}
-      {(item.type === "embed" || item.type === "video") && field("Poster", "poster", item.poster, "/media/poster.jpg")}
+      {(item.type === "embed" || item.type === "video") && field("Thumbnail", "poster", item.poster, "Drop an image on the frame")}
+      {item.type === "embed" && (
+        <label className="field field-row">
+          <span>Thumbnail only (private)</span>
+          <input
+            type="checkbox"
+            checked={!!item.still}
+            onChange={(e) => {
+              onBeginEdit();
+              onChange({ still: e.target.checked || undefined } as Partial<Item>);
+            }}
+          />
+        </label>
+      )}
 
       {item.type === "text" && (
         <>
@@ -240,7 +340,7 @@ export function Inspector({
       <div className="inspector-actions">
         {item.type === "embed" && (
           <button type="button" onClick={onInteract}>
-            Interact
+            Open
           </button>
         )}
         <button type="button" className="danger" onClick={onDelete}>

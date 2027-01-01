@@ -1,16 +1,19 @@
 // Standalone preview build of the canvas, for hosts that can't run the Next.js app
 // (for example a Claude artifact). Editing works but nothing is saved, and
-// prototypes show as link cards because the host blocks iframes of other sites.
+// prototypes show as thumbnails because the host blocks iframes of other sites.
 import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import Canvas from "../components/canvas/Canvas";
 import type { CanvasDoc } from "../components/canvas/types";
-import doc from "../content/canvas.json";
+import source from "../content/canvas.json";
+
+// Media sits next to the page here, so drop the leading slash.
+const doc = JSON.parse(JSON.stringify(source).replaceAll('"/media/', '"media/')) as CanvasDoc;
 
 function Preview() {
-  const latest = useRef(doc as CanvasDoc);
+  const latest = useRef(doc);
   const [mode, setMode] = useState<"edit" | "view">("view");
-  const [snapshot, setSnapshot] = useState<CanvasDoc>(doc as CanvasDoc);
+  const [snapshot, setSnapshot] = useState<CanvasDoc>(doc);
 
   const switchTo = (m: "edit" | "view") => {
     if (m === mode) return;

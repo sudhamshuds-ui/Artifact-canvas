@@ -57,15 +57,15 @@ export const fitCamera = (
   r: Rect,
   vw: number,
   vh: number,
-  { padding = 80, maxZoom = 1, topInset = 0 }: { padding?: number; maxZoom?: number; topInset?: number } = {},
+  { padding = 80, maxZoom = 1, bottomInset = 0 }: { padding?: number; maxZoom?: number; bottomInset?: number } = {},
 ): Camera => {
   const availW = Math.max(1, vw - padding * 2);
-  const availH = Math.max(1, vh - padding * 2 - topInset);
+  const availH = Math.max(1, vh - padding * 2 - bottomInset);
   const z = clamp(Math.min(availW / r.w, availH / r.h, maxZoom), MIN_ZOOM, MAX_ZOOM);
   return {
     z,
     x: vw / 2 - (r.x + r.w / 2) * z,
-    y: (vh + topInset) / 2 - (r.y + r.h / 2) * z,
+    y: (vh - bottomInset) / 2 - (r.y + r.h / 2) * z,
   };
 };
 
@@ -78,26 +78,6 @@ export const paintOrder = (items: Item[]) => {
   const sections = items.filter((i) => i.type === "section").sort((a, b) => b.w * b.h - a.w * a.h);
   return [...sections, ...items.filter((i) => i.type !== "section")];
 };
-
-// Cubic-bezier easing, used for camera moves.
-export const bezier = (x1: number, y1: number, x2: number, y2: number) => {
-  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
-  const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
-  const sx = (t: number) => ((ax * t + bx) * t + cx) * t;
-  const sy = (t: number) => ((ay * t + by) * t + cy) * t;
-  const dx = (t: number) => (3 * ax * t + 2 * bx) * t + cx;
-  return (x: number) => {
-    let t = x;
-    for (let i = 0; i < 6; i++) {
-      const d = dx(t);
-      if (Math.abs(d) < 1e-6) break;
-      t -= (sx(t) - x) / d;
-    }
-    return sy(clamp(t, 0, 1));
-  };
-};
-
-export const easeInOut = bezier(0.65, 0, 0.35, 1);
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 

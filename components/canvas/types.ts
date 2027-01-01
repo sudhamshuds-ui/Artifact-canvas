@@ -15,8 +15,10 @@ export type EmbedItem = Base & {
   title: string;
   url: string;
   tag?: string;
-  /** Optional still shown while the live page loads. */
+  /** Thumbnail shown until the live page takes over. */
   poster?: string;
+  /** Show only the thumbnail, for prototypes visitors can't open (behind a sign-in, say). */
+  still?: boolean;
 };
 
 export type VideoItem = Base & {
@@ -43,7 +45,15 @@ export type TextItem = Base & {
   muted?: boolean;
 };
 
-export type Item = SectionItem | EmbedItem | VideoItem | ImageItem | TextItem;
+/** A pinned annotation. Its dot marks a point; it has no size of its own. */
+export type LabelItem = Base & {
+  type: "label";
+  text: string;
+  /** The frame it's pinned to. It moves with that frame. */
+  on?: string;
+};
+
+export type Item = SectionItem | EmbedItem | VideoItem | ImageItem | TextItem | LabelItem;
 export type ItemType = Item["type"];
 
 export type CanvasDoc = { version: 1; items: Item[] };
@@ -53,7 +63,7 @@ export type Camera = { x: number; y: number; z: number };
 
 export type Rect = { x: number; y: number; w: number; h: number };
 
-export type Tool = "select" | "hand" | "text" | "section";
+export type Tool = "select" | "hand" | "text" | "label" | "section";
 
 export type Handle = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 
