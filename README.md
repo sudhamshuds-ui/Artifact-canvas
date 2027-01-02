@@ -61,6 +61,7 @@ Each version has a `step` (what was being designed, in a word or two), a `note`,
 
 - On desktop every prototype runs live (up to the 8 nearest the middle of the screen). A cover picture hides the moment before it has drawn itself. On phones, with data saver on, or if the canvas notices it is stuttering, only the open one runs.
 - Prototypes load in iframes. If one shows blank, its site may block embedding: allow it with a `Content-Security-Policy: frame-ancestors` header that includes this site's domain.
+- Pinching or Cmd-scrolling inside an open prototype would zoom the browser. To zoom the canvas instead, the prototype passes it on: copy the small `canvas-zoom` script from the `<head>` of any of the current ones (Field's `index.html`, say) into the new one.
 - Keep videos small (H.264 MP4 or WebM, around 1080p, a few MB). For large files, host them elsewhere (e.g. Vercel Blob) and paste the URL.
 - `.claude/skills/` contains Emil Kowalski's design engineering skills (MIT), used to guide the motion and interaction polish.
 

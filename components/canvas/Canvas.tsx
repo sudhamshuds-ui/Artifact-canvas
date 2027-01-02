@@ -1294,8 +1294,29 @@ export default function Canvas({
       clearTimeout(held);
       held = setTimeout(release, 300);
     };
+    // A page that has the pointer and the keyboard hands its zooms over with a message
+    // (see Notes in the README), and they count as made here.
+    const onMessage = (e: MessageEvent) => {
+      const m = e.data;
+      if (m?.type !== "canvas-zoom" || ![m.deltaY, m.deltaMode, m.x, m.y].every(Number.isFinite)) return;
+      const frame = [...el.querySelectorAll("iframe")].find((f) => f.contentWindow === e.source);
+      if (!frame) return;
+      const r = frame.getBoundingClientRect();
+      el.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: m.deltaY,
+          deltaMode: m.deltaMode,
+          ctrlKey: true,
+          clientX: r.left + r.width * clamp(m.x, 0, 1),
+          clientY: r.top + r.height * clamp(m.y, 0, 1),
+          cancelable: true,
+        }),
+      );
+    };
+    window.addEventListener("message", onMessage);
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => {
+      window.removeEventListener("message", onMessage);
       el.removeEventListener("wheel", onWheel);
       clearTimeout(held);
       release();
