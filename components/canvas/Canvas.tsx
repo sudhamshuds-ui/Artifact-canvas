@@ -64,6 +64,12 @@ const OPEN_PADDING = 28;
 const OPEN_BOTTOM = 64;
 /** Width kept clear beside an open frame that has a timeline. */
 const TIMELINE_ROOM = 250;
+/** Visitors: zooming a piece to this share of its open size opens it. */
+const ZOOM_OPENS = 0.85;
+/** Having let go of a piece, zoom out to this share before the same gesture can open one again. */
+const ZOOM_REARMS = 0.65;
+/** After a zoom has been still this long (ms), the next one is a new gesture. */
+const ZOOM_REST = 500;
 /** At or below this width an open prototype takes the screen's shape instead of its own. */
 const PHONE = 640;
 
@@ -410,8 +416,16 @@ export default function Canvas({
   const stepZoom = (dir: 1 | -1) => {
     const el = viewportRef.current;
     if (!el) return;
+    const mid = [el.clientWidth / 2, el.clientHeight / 2] as const;
+    const from = camRef.current;
+    const target = zoomAt(from, from.z * (dir > 0 ? 1.5 : 1 / 1.5), ...mid);
+    if (dir > 0 && !canEdit) {
+      if (activeRef.current) return; // already all the way in
+      const it = zoomedInto(target, ...mid);
+      if (it) return open(it);
+    }
     leave();
-    flyTo(zoomAt(camRef.current, camRef.current.z * (dir > 0 ? 1.5 : 1 / 1.5), el.clientWidth / 2, el.clientHeight / 2));
+    flyTo(target);
   };
 
   // ---- opening a frame -----------------------------------------------------
@@ -432,6 +446,31 @@ export default function Canvas({
     setActiveId(null);
     returnCam.current = null;
   }, []);
+
+  // Zooming far enough into a piece opens it, and zooming back out lets go of it.
+  const zoom = useRef({ from: null as Camera | null, last: 0, openedAt: 0, armed: true });
+
+  /** The piece a visitor has all but filled the window with, if (sx, sy) is on it. */
+  const zoomedInto = (cam: Camera, sx: number, sy: number, share = ZOOM_OPENS) => {
+    const el = viewportRef.current;
+    if (!el || el.clientWidth <= PHONE) return;
+    const p = toWorld(cam, sx, sy);
+    return itemsRef.current.filter(
+      (i) =>
+        isMedia(i) &&
+        p.x >= i.x && p.x <= i.x + i.w && p.y >= i.y && p.y <= i.y + i.h &&
+        cam.z >= openCamera(i, el.clientWidth, el.clientHeight).z * share,
+    ).pop();
+  };
+
+  /** Ease from a zoom into the open piece. Closing it goes back to where the zoom began. */
+  const openFromZoom = (it: Item) => {
+    const { from } = zoom.current;
+    open(it);
+    // If the zoom began up close there's nowhere useful to go back to: show everything.
+    returnCam.current = from && from.z < camRef.current.z * 0.7 ? from : null;
+    zoom.current.openedAt = performance.now();
+  };
 
   /** Close the open frame and go back to where it was opened from. */
   const close = useCallback(() => {
@@ -975,7 +1014,16 @@ export default function Canvas({
         const dist = Math.hypot(a.x - b.x, a.y - b.y);
         const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
         const zoomed = zoomAt(g.cam, g.cam.z * (dist / g.dist), g.cx, g.cy);
-        setCam({ ...zoomed, x: zoomed.x + (cx - g.cx), y: zoomed.y + (cy - g.cy) });
+        const next = { ...zoomed, x: zoomed.x + (cx - g.cx), y: zoomed.y + (cy - g.cy) };
+        const it = !canEdit && !activeRef.current && next.z > g.cam.z * 1.05 ? zoomedInto(next, cx, cy) : undefined;
+        if (it) {
+          pointers.current.clear();
+          gesture.current = null;
+          setDragging(false);
+          zoom.current.from = g.cam;
+          return openFromZoom(it);
+        }
+        setCam(next);
         return;
       }
       case "pan": {
@@ -1203,23 +1251,57 @@ export default function Canvas({
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      if ((e.target as HTMLElement).closest?.(".timeline, .past")) return;
+      const zooming = e.ctrlKey || e.metaKey;
+      if (!zooming && (e.target as HTMLElement).closest?.(".timeline, .past")) return;
+      const now = performance.now();
+      const fresh = now - zoom.current.last > ZOOM_REST;
+      if (zooming) zoom.current.last = now;
+      if (!canEdit && activeRef.current) {
+        // The tail of the zoom that opened it, or zooming in when already all the way in.
+        if (now - zoom.current.openedAt < 350 || (zooming && e.deltaY <= 0)) return holdOpen();
+        if (zooming) zoom.current.armed = false; // letting go; don't grab it again on a wobble
+      }
       cancelFly();
       leave();
       setHovered(null); // the canvas moved under the pointer
       const r = vpRect.current;
       const c = camRef.current;
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1;
-      if (e.ctrlKey || e.metaKey) {
+      if (zooming) {
         const d = clamp(e.deltaY * unit, -60, 60);
-        setCam(zoomAt(c, c.z * Math.exp(-d * 0.0085), e.clientX - r.left, e.clientY - r.top));
+        const sx = e.clientX - r.left, sy = e.clientY - r.top;
+        const next = zoomAt(c, c.z * Math.exp(-d * 0.0085), sx, sy);
+        if (!canEdit) {
+          if (fresh || !zoom.current.from) zoom.current.from = c;
+          const it = zoomedInto(next, sx, sy);
+          if ((fresh && d < 0) || !zoomedInto(next, sx, sy, ZOOM_REARMS)) zoom.current.armed = true;
+          if (it && d < 0 && zoom.current.armed) {
+            openFromZoom(it);
+            return holdOpen();
+          }
+        }
+        setCam(next);
       } else {
         setCam(keepInStack({ ...c, x: c.x - e.deltaX * unit, y: c.y - e.deltaY * unit }));
       }
     };
+    // Until the gesture ends, the page that just opened mustn't catch the rest of it:
+    // the browser would take it as a zoom of the whole window.
+    let held: ReturnType<typeof setTimeout>;
+    const release = () => document.documentElement.classList.remove("is-zooming");
+    const holdOpen = () => {
+      document.documentElement.classList.add("is-zooming");
+      clearTimeout(held);
+      held = setTimeout(release, 300);
+    };
     el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [setCam, leave]);
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      clearTimeout(held);
+      release();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [setCam, leave, canEdit]);
 
   // A page inside an iframe keeps its scroll events, and the browser would zoom the whole window.
   // While ctrl or cmd is held the open page lets them through, so they zoom the canvas instead.

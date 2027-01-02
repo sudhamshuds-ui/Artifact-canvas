@@ -42,6 +42,7 @@ Select an item to edit its title, tag, URL and thumbnail in the panel on the rig
 ## Viewing
 
 - Scroll to move, pinch or Cmd-scroll to zoom
+- Zoom far enough into a piece and it opens, ready to use. Zoom back out to let go
 - Hover a frame for its name, kind and one-line description
 - Click it to open it: it flies in, the live prototype takes over from the thumbnail at a true 100%, and the rest fades back. On a phone it takes the shape of the screen
 - Left and right arrows step between frames, `F` is full screen, Esc or a click outside goes back to where you were
