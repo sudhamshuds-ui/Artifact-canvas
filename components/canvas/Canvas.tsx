@@ -453,7 +453,7 @@ export default function Canvas({
   );
 
   // ---- past versions ---------------------------------------------------------
-  /** The step you're staying on, and the one you're sliding over. 0 is now. */
+  /** The step picked with the arrow keys, and the one you're sliding over. 0 is now. */
   const [kept, setKept] = useState(0);
   const [preview, setPreview] = useState<number | null>(null);
   const pastStep = preview ?? kept;
@@ -1604,10 +1604,9 @@ export default function Canvas({
                 title={active.title}
                 versions={active.versions}
                 step={pastStep}
-                onPreview={setPreview}
-                onKeep={(s) => {
-                  setKept(s);
-                  setPreview(null);
+                onPreview={(s) => {
+                  setPreview(s);
+                  if (s === null) setKept(0);
                 }}
               />
             ) : null
@@ -1665,7 +1664,7 @@ export default function Canvas({
         <FocusBar
           item={active}
           version={pastStep > 0 && active.type === "embed" ? active.versions?.[pastStep - 1] : undefined}
-          onNow={() => setKept(0)}
+          onNow={preview === null ? () => setKept(0) : undefined}
           status={
             active.type !== "embed" ? null : active.still ? "private" : !allowEmbeds ? "picture" : readyIds.has(active.id) ? "live" : "loading"
           }

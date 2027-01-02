@@ -14,7 +14,7 @@ const day = (date?: string) =>
 
 /**
  * The design history of an open piece, as a rail of ticks. Slide over it to flip through the
- * key steps; press to stay on one. Step 0 is the live piece, older ones follow below.
+ * key steps; move away and the live piece is back. Step 0 is live, older ones follow below.
  *
  * Ticks swell under the pointer. That's written straight to their style, so sliding never
  * re-renders anything but the step that changed.
@@ -24,14 +24,12 @@ export function Timeline({
   versions,
   step,
   onPreview,
-  onKeep,
 }: {
   title: string;
   versions: Version[];
   step: number;
   /** Sliding over a step. Null when the pointer leaves. */
   onPreview: (step: number | null) => void;
-  onKeep: (step: number) => void;
 }) {
   const rail = useRef<HTMLDivElement>(null);
   const [over, setOver] = useState(false);
@@ -89,7 +87,8 @@ export function Timeline({
       }}
       onPointerDown={(e) => {
         e.stopPropagation(); // the canvas would read this as a pan
-        if (e.button !== 0) return;
+        // A mouse only has to hover. A finger slides, and lifting it goes back to live.
+        if (e.pointerType === "mouse") return;
         pressed.current = true;
         e.currentTarget.setPointerCapture(e.pointerId);
         measure();
@@ -100,8 +99,8 @@ export function Timeline({
         e.stopPropagation();
         if (!pressed.current) return;
         pressed.current = false;
-        onKeep(read(e));
-        if (e.pointerType !== "mouse") setOver(false);
+        setOver(false);
+        onPreview(null);
       }}
       onPointerCancel={() => {
         pressed.current = false;

@@ -206,7 +206,8 @@ export function FocusBar({
   status: "loading" | "live" | "private" | "picture" | null;
   /** Set while looking at a past version. */
   version?: Version;
-  onNow: () => void;
+  /** Missing while sliding over the timeline: moving away already goes back. */
+  onNow?: () => void;
   onPrev: () => void;
   onNext: () => void;
   /** Missing where the browser can't do it (iPhone). */
@@ -235,9 +236,11 @@ export function FocusBar({
         {version ? (
           <>
             {version.date && <span>{versionDay(version.date)}</span>}
-            <button type="button" className="to-now" onClick={onNow}>
-              Back to live
-            </button>
+            {onNow && (
+              <button type="button" className="to-now" onClick={onNow}>
+                Back to live
+              </button>
+            )}
           </>
         ) : status === "private" ? (
           <span>Private, picture only</span>
